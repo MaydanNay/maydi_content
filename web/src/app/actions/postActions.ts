@@ -1,0 +1,281 @@
+'use server'
+
+import { prisma } from '@/lib/prisma'
+import { revalidatePath } from 'next/cache'
+import { syncCalendarEvent } from '@/lib/googleCalendar'
+import { generateText } from 'ai'
+import { createGoogleGenerativeAI } from '@ai-sdk/google'
+import { createOpenAI } from '@ai-sdk/openai'
+import { writeFile, mkdir } from 'fs/promises'
+import { join } from 'path'
+import { randomUUID } from 'crypto'
+import { getCurrentUser } from './authActions'
+
+const google = createGoogleGenerativeAI({
+  apiKey: process.env.GEMINI_API_KEY || ''
+})
+
+export async function getPostsByMonth(year: number, month: number) {
+  const session = await getCurrentUser()
+  if (!session) return []
+
+  const start = new Date(year, month, 1)
+  const end = new Date(year, month + 1, 0, 23, 59, 59, 999)
+
+  const whereClause: any = {
+    OR: [
+      { scheduledAt: { gte: start, lte: end } },
+      { scheduledAt: null, createdAt: { gte: start, lte: end } }
+    ]
+  }
+
+  if (session.role !== 'ADMIN') {
+    whereClause.userId = session.userId
+  }
+
+  return await prisma.post.findMany({
+    where: whereClause,
+    include: {
+      channels: {
+        include: {
+          channel: true
+        }
+      },
+      attachments: true
+    },
+    orderBy: {
+      createdAt: 'asc'
+    }
+  })
+}
+
+export async function getChannels() {
+  const session = await getCurrentUser()
+  if (!session) return []
+
+  const whereClause = session.role === 'ADMIN' ? {} : { userId: session.userId }
+
+  return await prisma.channel.findMany({
+    where: whereClause,
+    orderBy: [
+      { userId: 'asc' },
+      { platform: 'asc' }
+    ]
+  })
+}
+
+export async function upsertPost(data: any) {
+  const session = await getCurrentUser()
+  if (!session) throw new Error('Unauthorized')
+
+  if (data.status === 'SCHEDULED' && !data.scheduledAt) {
+    throw new Error('For SCHEDULED status, scheduledAt is required.')
+  }
+
+  const { id, channelIds, platform, attachments, userId, ...rest } = data
+  let updatedPost;
+
+  if (id) {
+    // Проверка прав на редактирование
+    if (session.role !== 'ADMIN') {
+      const existing = await prisma.post.findUnique({ where: { id } })
+      if (!existing || existing.userId !== session.userId) {
+        throw new Error('Forbidden')
+      }
+    }
+
+    updatedPost = await prisma.post.update({
+      where: { id },
+      data: {
+        ...rest,
+        channels: {
+          deleteMany: {},
+          create: channelIds?.map((cId: string) => ({
+            channel: { connect: { id: cId } }
+          })) || []
+        },
+        attachments: {
+          deleteMany: {},
+          create: attachments?.map((a: any) => ({
+            url: a.url,
+            type: a.type
+          })) || []
+        }
+      }
+    })
+  } else {
+    updatedPost = await prisma.post.create({
+      data: {
+        ...rest,
+        userId: session.userId,
+        channels: {
+          create: channelIds?.map((cId: string) => ({
+            channel: { connect: { id: cId } }
+          })) || []
+        },
+        attachments: {
+          create: attachments?.map((a: any) => ({
+            url: a.url,
+            type: a.type
+          })) || []
+        }
+      }
+    })
+  }
+
+  // Синхронизация с календарем при создании/редактировании
+  if (updatedPost.status === 'SCHEDULED' && updatedPost.scheduledAt) {
+    const newGoogleEventId = await syncCalendarEvent({
+      postId: updatedPost.id,
+      userId: updatedPost.userId,
+      content: updatedPost.content,
+      scheduledAt: updatedPost.scheduledAt,
+      googleEventId: updatedPost.googleEventId
+    })
+    
+    if (newGoogleEventId && newGoogleEventId !== updatedPost.googleEventId) {
+      await prisma.post.update({
+        where: { id: updatedPost.id },
+        data: { googleEventId: newGoogleEventId }
+      })
+    }
+  } else if (updatedPost.googleEventId) {
+    // Если статус изменился (например, сняли с публикации), удаляем из календаря
+    await syncCalendarEvent({
+      postId: updatedPost.id,
+      userId: updatedPost.userId,
+      content: updatedPost.content,
+      scheduledAt: updatedPost.scheduledAt || new Date(),
+      googleEventId: updatedPost.googleEventId,
+      isDelete: true
+    })
+    await prisma.post.update({
+      where: { id: updatedPost.id },
+      data: { googleEventId: null }
+    })
+  }
+
+  revalidatePath('/')
+}
+
+export async function deletePost(id: string) {
+  const session = await getCurrentUser()
+  if (!session) throw new Error('Unauthorized')
+
+  const existing = await prisma.post.findUnique({ where: { id } })
+  if (!existing) return
+
+  if (session.role !== 'ADMIN' && existing.userId !== session.userId) {
+    throw new Error('Forbidden')
+  }
+
+  if (existing.googleEventId) {
+    await syncCalendarEvent({
+      postId: id,
+      userId: existing.userId,
+      content: existing.content,
+      scheduledAt: existing.scheduledAt || new Date(),
+      googleEventId: existing.googleEventId,
+      isDelete: true
+    })
+  }
+
+  await prisma.post.delete({ where: { id } })
+  revalidatePath('/')
+}
+
+export async function updatePostDate(id: string, newDate: Date) {
+  const session = await getCurrentUser()
+  if (!session) throw new Error('Unauthorized')
+
+  const existing = await prisma.post.findUnique({ where: { id } })
+  if (!existing) throw new Error('Not found')
+  
+  if (session.role !== 'ADMIN' && existing.userId !== session.userId) {
+    throw new Error('Forbidden')
+  }
+
+  const updated = await prisma.post.update({
+    where: { id },
+    data: { scheduledAt: newDate }
+  })
+
+  // Синхронизация с календарем Гугла при драг-н-дропе
+  if (updated.status === 'SCHEDULED' || updated.googleEventId) {
+    const newGoogleEventId = await syncCalendarEvent({
+      postId: updated.id,
+      userId: updated.userId,
+      content: updated.content,
+      scheduledAt: updated.scheduledAt!,
+      googleEventId: updated.googleEventId
+    })
+    
+    if (newGoogleEventId && newGoogleEventId !== updated.googleEventId) {
+      await prisma.post.update({
+        where: { id: updated.id },
+        data: { googleEventId: newGoogleEventId }
+      })
+    }
+  }
+  revalidatePath('/')
+}
+
+export async function generatePost(prompt: string, format: string, aiModel: string = 'gemini') {
+  let systemPrompt = `Ты — Senior Full-Stack разработчик и фаундер AI-студии maydi. Напиши пост для соцсетей на основе тезисов пользователя.
+Формат, стиль и язык: ${format}.
+Строгие правила: пиши лаконично, структурированно, без воды и клише. Если формат требует английского - пиши на английском. Если указан Twitter/X - делай коротко. Если LinkedIn - профессионально, но живо. В конце мягкий Call-to-Action.`
+
+  let selectedModel;
+  if (aiModel === 'gemini') {
+    if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY не настроен в .env файле')
+    selectedModel = google('gemini-1.5-pro-latest')
+  } else {
+    if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY не настроен в .env файле')
+    const openai = createOpenAI({ apiKey: process.env.OPENAI_API_KEY })
+    
+    // Маппинг запрошенных названий (5.4) на реальные модели OpenAI (4o)
+    let actualModelName = aiModel;
+    if (aiModel === 'gpt-5.4') actualModelName = 'gpt-4o';
+    else if (aiModel === 'gpt-5.4-mini') actualModelName = 'gpt-4o-mini';
+    else if (aiModel === 'gpt-5.4-nano') actualModelName = 'gpt-3.5-turbo';
+    
+    selectedModel = openai(actualModelName)
+  }
+
+  const { text } = await generateText({
+    model: selectedModel,
+    system: systemPrompt,
+    prompt: prompt
+  })
+  return text
+}
+
+export async function uploadMedia(formData: FormData) {
+  const file = formData.get('file') as File
+  if (!file) {
+    throw new Error('No file provided')
+  }
+
+  const bytes = await file.arrayBuffer()
+  const buffer = Buffer.from(bytes)
+
+  const extension = file.name.split('.').pop()
+  const filename = `${randomUUID()}.${extension}`
+  
+  // Persistent storage directory in Docker volume
+  const uploadDir = '/app/data/uploads'
+  const filePath = join(uploadDir, filename)
+  
+  try { await mkdir(uploadDir, { recursive: true }) } catch (e) {}
+
+  await writeFile(filePath, buffer)
+  
+  let mediaType = 'FILE'
+  if (file.type.startsWith('image/')) mediaType = 'IMAGE'
+  else if (file.type.startsWith('video/')) mediaType = 'VIDEO'
+
+  return {
+    mediaPath: `/api/uploads/${filename}`,
+    mediaType
+  }
+}

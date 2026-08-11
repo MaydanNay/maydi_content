@@ -1,0 +1,20 @@
+# Полный перезапуск (с пересборкой)
+docker rm -f maydi_web maydi_n8n 2>/dev/null; docker-compose up -d --build
+
+# Пересборка только веб-сервиса
+docker rm -f maydi_web 2>/dev/null; docker-compose up -d --build web
+
+# Просто поднять (без пересборки)
+docker-compose up -d
+
+# Остановить всё
+docker-compose down
+
+# Логи
+docker-compose logs -f
+docker-compose logs -f web
+
+
+git add .
+git commit -m "m"
+git push -u origin main

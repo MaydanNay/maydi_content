@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Post {
+  id              String    @id @default(uuid())
+  title           String?   // Внутреннее название/тема для отображения в сетке
+  content         String    // Полный текст поста для LinkedIn
+  status          String    @default("DRAFT") // DRAFT | SCHEDULED | PUBLISHED | ERROR
+  source          String    @default("MANUAL") // MANUAL | AI
+  channels        PostChannel[]
+  aiPrompt        String?   // Исходные тезисы, если пост сгенерирован AI
+  scheduledAt     DateTime? // Дата и время запланированной публикации
+  externalPostId  String?   // ID или URL опубликованного поста (заполняется из n8n)
+  attachments     PostMedia[]
+  errorMessage    String?   // Текст ошибки, если публикация сорвалась
+  googleEventId   String?   // ID события в Google Calendar
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([scheduledAt, status])
+}
+
+model Channel {
+  id                 String            @id @default(uuid())
+  name               String        
+  platform           String        
+  userId             String
+  n8nTargetId        String            @unique
+  socialConnectionId String?
+  
+  user               User              @relation(fields: [userId], references: [id])
+  socialConnection   SocialConnection? @relation(fields: [socialConnectionId], references: [id])
+  posts              PostChannel[]
+}
+
+model PostChannel {
+  postId    String
+  channelId String
+  post      Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([postId, channelId])
+}
+
+model User {
+  id                String             @id @default(uuid())
+  username          String             @unique
+  password          String
+  role              String             @default("PARTICIPANT") // ADMIN or PARTICIPANT
+  socialConnections SocialConnection[]
+  channels          Channel[]
+  posts             Post[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model SocialConnection {
+  id           String    @id @default(uuid())
+  userId       String
+  provider     String    // 'LINKEDIN', 'TELEGRAM', 'X'
+  providerId   String
+  accessToken  String
+  refreshToken String?
+  expiresAt    DateTime?
+  
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channels     Channel[]
+}
+
+model PostMedia {
+  id        String   @id @default(uuid())
+  postId    String
+  url       String
+  type      String   // 'IMAGE', 'VIDEO', 'FILE'
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
