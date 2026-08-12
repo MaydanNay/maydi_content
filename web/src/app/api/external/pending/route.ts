@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { decrypt } from '@/lib/encryption'
+import { publishToTelegram } from '@/lib/telegram'
 
 // Единая функция для обновления Google access_token из refresh_token
 // Используется для GMAIL и YOUTUBE (оба сервиса — Google OAuth 2.0)
@@ -67,6 +68,9 @@ export async function GET(request: Request) {
 
   // Используем Promise.all для async-обработки Google-токенов
   const pendingWithUrls = await Promise.all(pending.map(async (post: any) => {
+    let hasTelegram = false;
+    let telegramError = null;
+
     const targets = (await Promise.all(post.channels.map(async (pc: any) => {
       const channel = pc.channel
       const connection = channel.socialConnection
@@ -75,6 +79,30 @@ export async function GET(request: Request) {
       if (!connection || !connection.accessToken) {
         console.warn(`[SaaS Policy] Пропуск канала "${channel.name}" (${channel.id}): отсутствует OAuth-токен.`)
         return null
+      }
+
+      if (channel.platform === 'TELEGRAM') {
+        hasTelegram = true;
+        try {
+          const decryptedToken = decrypt(connection.accessToken);
+          if (!decryptedToken) throw new Error('Failed to decrypt token');
+          
+          const telegramChannel = {
+            id: channel.id,
+            name: channel.name,
+            platform: channel.platform,
+            n8nTargetId: channel.n8nTargetId,
+            socialConnection: {
+              accessToken: decryptedToken,
+              providerId: connection.providerId
+            }
+          };
+          
+          await publishToTelegram(post, telegramChannel);
+        } catch (e: any) {
+          telegramError = e.message || 'Unknown Telegram Error';
+        }
+        return null; // Do not pass to n8n
       }
 
       // Для Google-сервисов (GMAIL и YOUTUBE):
@@ -93,7 +121,7 @@ export async function GET(request: Request) {
         }
       }
 
-      // Для всех остальных платформ (Telegram, LinkedIn, Threads и т.д.)
+      // Для всех остальных платформ (LinkedIn, Threads и т.д.)
       // — стандартная расшифровка постоянного токена из БД
       return {
         platform: channel.platform,
@@ -101,6 +129,23 @@ export async function GET(request: Request) {
         accountId: connection.providerId
       }
     }))).filter(Boolean)
+
+    if (hasTelegram) {
+      if (telegramError) {
+        await prisma.post.update({
+          where: { id: post.id },
+          data: { status: 'ERROR', errorMessage: telegramError }
+        });
+        return null; // Skip returning this to n8n since it errored
+      } else if (targets.length === 0) {
+        // Telegram published successfully and no other targets
+        await prisma.post.update({
+          where: { id: post.id },
+          data: { status: 'PUBLISHED' }
+        });
+        return null; // Do not pass to n8n
+      }
+    }
 
     return {
       id: post.id,
@@ -114,5 +159,5 @@ export async function GET(request: Request) {
     }
   }))
 
-  return NextResponse.json(pendingWithUrls)
+  return NextResponse.json(pendingWithUrls.filter(Boolean))
 }

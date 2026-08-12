@@ -51,6 +51,34 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || files.length === 0) return
+
+    // Pre-validate media types
+    let hasImage = attachments.some(a => a.type === 'IMAGE')
+    let hasVideo = attachments.some(a => a.type === 'VIDEO')
+    let hasFile = attachments.some(a => a.type === 'FILE')
+    let videoCount = attachments.filter(a => a.type === 'VIDEO').length
+
+    for (let i = 0; i < files.length; i++) {
+      const type = files[i].type
+      if (type.startsWith('image/')) hasImage = true
+      else if (type.startsWith('video/')) {
+        hasVideo = true
+        videoCount++
+      }
+      else hasFile = true
+    }
+
+    if ((hasImage ? 1 : 0) + (hasVideo ? 1 : 0) + (hasFile ? 1 : 0) > 1) {
+      setDialog({ isOpen: true, type: 'alert', message: 'Нельзя смешивать разные форматы медиа. Выберите либо только фото, либо только документы, либо одно видео.' })
+      e.target.value = ''
+      return
+    }
+
+    if (hasVideo && videoCount > 1) {
+      setDialog({ isOpen: true, type: 'alert', message: 'Можно прикрепить только одно видео.' })
+      e.target.value = ''
+      return
+    }
     
     setIsUploading(true)
     try {
