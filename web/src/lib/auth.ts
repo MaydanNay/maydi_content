@@ -1,19 +1,19 @@
 import { SignJWT, jwtVerify } from 'jose'
 import { cookies } from 'next/headers'
+import { requireSecret } from './env'
 
-const secretKey = process.env.JWT_SECRET || 'super-secret-key-for-development-only'
-const key = new TextEncoder().encode(secretKey)
+const getKey = () => new TextEncoder().encode(requireSecret('JWT_SECRET'))
 
 export async function encrypt(payload: any) {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(key)
+    .sign(getKey())
 }
 
 export async function decrypt(input: string): Promise<any> {
-  const { payload } = await jwtVerify(input, key, {
+  const { payload } = await jwtVerify(input, getKey(), {
     algorithms: ['HS256'],
   })
   return payload
@@ -27,7 +27,8 @@ export async function createSession(userId: string, role: string) {
   cookieStore.set('session', session, {
     expires,
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    // Secure-cookie браузер не примет по http, и вход на http://IP:3000 не работал бы
+    secure: (process.env.NEXT_PUBLIC_APP_URL || '').startsWith('https://'),
     sameSite: 'lax',
     path: '/',
   })

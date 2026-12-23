@@ -1,15 +1,18 @@
 import { PrismaClient } from '@prisma/client'
-import { PrismaLibSql } from '@prisma/adapter-libsql'
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
 import bcrypt from 'bcryptjs'
 
-const adapter = new PrismaLibSql({
+const adapter = new PrismaBetterSqlite3({
   url: process.env.DATABASE_URL || 'file:./dev.db',
 })
 const prisma = new PrismaClient({ adapter })
 
 async function main() {
   const username = 'maydan'
-  const password = 'maydan2000223'
+  const password = process.env.ADMIN_PASSWORD
+  if (!password || password.length < 12) {
+    throw new Error('Задайте ADMIN_PASSWORD (не короче 12 символов)')
+  }
   
   // Check if admin already exists
   const existingAdmin = await prisma.user.findUnique({

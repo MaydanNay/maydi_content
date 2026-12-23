@@ -1,16 +1,27 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { encrypt } from '@/lib/encryption'
+import { getSession } from '@/lib/auth'
+import { checkOAuthState } from '@/lib/oauthState'
+
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const code = searchParams.get('code')
-  const state = searchParams.get('state') // Это наш userId
+  const state = searchParams.get('state')
   const error = searchParams.get('error')
 
   if (error || !code || !state) {
-    return NextResponse.redirect(new URL('/?error=oauth_failed', request.url))
+    return NextResponse.redirect(`${APP_URL}/?error=oauth_failed&service=linkedin`)
   }
+
+  // Владельца берём из сессии, а не из адреса
+  const session = await getSession()
+  if (!session || !(await checkOAuthState('linkedin', state))) {
+    return NextResponse.redirect(`${APP_URL}/?error=oauth_failed&service=linkedin`)
+  }
+  const userId = session.userId as string
 
   const clientId = process.env.LINKEDIN_CLIENT_ID
   const clientSecret = process.env.LINKEDIN_CLIENT_SECRET
@@ -36,7 +47,7 @@ export async function GET(request: Request) {
 
     if (!tokenResponse.ok) {
       console.error('LinkedIn Token Error:', tokenData)
-      return NextResponse.redirect(new URL('/?error=token_exchange_failed', request.url))
+      return NextResponse.redirect(`${APP_URL}/?error=token_exchange_failed&service=linkedin`)
     }
 
     const { access_token, expires_in, refresh_token, refresh_token_expires_in } = tokenData
@@ -52,7 +63,7 @@ export async function GET(request: Request) {
     
     if (!profileResponse.ok) {
       console.error('LinkedIn Profile Error:', profileData)
-      return NextResponse.redirect(new URL('/?error=profile_fetch_failed', request.url))
+      return NextResponse.redirect(`${APP_URL}/?error=profile_fetch_failed&service=linkedin`)
     }
 
     // В userinfo LinkedIn sub - это URN, который нам нужен
@@ -63,7 +74,7 @@ export async function GET(request: Request) {
 
     // Проверяем, есть ли уже такой коннект
     let connection = await prisma.socialConnection.findFirst({
-      where: { userId: state, provider: 'LINKEDIN' }
+      where: { userId, provider: 'LINKEDIN' }
     })
 
     if (connection) {
@@ -79,7 +90,7 @@ export async function GET(request: Request) {
     } else {
       connection = await prisma.socialConnection.create({
         data: {
-          userId: state,
+          userId,
           provider: 'LINKEDIN',
           providerId,
           accessToken: encrypt(access_token),
@@ -91,7 +102,7 @@ export async function GET(request: Request) {
 
     // Опционально: автоматически создаем Channel для этого коннекта, если его нет
     const existingChannel = await prisma.channel.findFirst({
-      where: { userId: state, platform: 'LINKEDIN' }
+      where: { userId, platform: 'LINKEDIN' }
     })
 
     if (!existingChannel) {
@@ -99,23 +110,23 @@ export async function GET(request: Request) {
         data: {
           name: profileData.name || 'Мой LinkedIn',
           platform: 'LINKEDIN',
-          userId: state,
-          n8nTargetId: `linkedin_${state}`, // уникальный таргет
+          userId,
+          n8nTargetId: `linkedin_${userId}`, // уникальный таргет
           socialConnectionId: connection.id
         }
       })
     } else {
       // Обновляем ссылку на коннект
-      await prisma.channel.update({
-        where: { id: existingChannel.id },
+      await prisma.channel.updateMany({
+        where: { userId, platform: existingChannel.platform },
         data: { socialConnectionId: connection.id }
       })
     }
 
-    return NextResponse.redirect(new URL('/?success=linkedin_connected', request.url))
+    return NextResponse.redirect(`${APP_URL}/?success=linkedin_connected`)
 
   } catch (err) {
     console.error('OAuth Callback Error:', err)
-    return NextResponse.redirect(new URL('/?error=internal_error', request.url))
+    return NextResponse.redirect(`${APP_URL}/?error=internal_error&service=linkedin`)
   }
 }

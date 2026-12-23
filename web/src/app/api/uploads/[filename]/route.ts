@@ -11,6 +11,10 @@ export async function GET(
   // Use /app/data/uploads as the persistent storage location.
   // In a real prod environment we'd use a cloud bucket.
   const uploadDir = '/app/data/uploads'
+  // Только имя файла, которое создаёт uploadMedia: без разделителей путей и переходов вверх
+  if (!/^[0-9a-f-]{36}\.[^./\\]+$/i.test(filename)) {
+    return new NextResponse('File not found', { status: 404 })
+  }
   const filePath = join(uploadDir, filename)
 
   if (!existsSync(filePath)) {

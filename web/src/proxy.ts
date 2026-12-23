@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { jwtVerify } from 'jose'
+import { requireSecret } from './lib/env'
 
-const secretKey = process.env.JWT_SECRET || 'super-secret-key-for-development-only'
-const key = new TextEncoder().encode(secretKey)
 
 export default async function proxy(request: NextRequest) {
   // Allow external API routes and media uploads
@@ -20,7 +19,7 @@ export default async function proxy(request: NextRequest) {
 
   if (session) {
     try {
-      const { payload } = await jwtVerify(session, key, {
+      const { payload } = await jwtVerify(session, new TextEncoder().encode(requireSecret('JWT_SECRET')), {
         algorithms: ['HS256'],
       })
 

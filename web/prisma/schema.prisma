@@ -43,6 +43,9 @@ model Channel {
 model PostChannel {
   postId    String
   channelId String
+  status         String  @default("PENDING") // PENDING | SENDING | PUBLISHED | ERROR
+  errorMessage   String?
+  externalPostId String?
   post      Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
   channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 

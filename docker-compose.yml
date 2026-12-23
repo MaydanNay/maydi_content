@@ -10,22 +10,29 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/dev.db
       - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - EXTERNAL_API_SECRET=${EXTERNAL_API_SECRET}
+      - EXTERNAL_API_SECRET=${EXTERNAL_API_SECRET:?задайте EXTERNAL_API_SECRET в .env}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
-      - JWT_SECRET=${JWT_SECRET}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?задайте ENCRYPTION_KEY в .env}
+      - JWT_SECRET=${JWT_SECRET:?задайте JWT_SECRET в .env}
       - LINKEDIN_CLIENT_ID=${LINKEDIN_CLIENT_ID}
       - LINKEDIN_CLIENT_SECRET=${LINKEDIN_CLIENT_SECRET}
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID}
+      - THREADS_CLIENT_ID=${THREADS_CLIENT_ID}
+      - THREADS_CLIENT_SECRET=${THREADS_CLIENT_SECRET}
+      - X_CLIENT_ID=${X_CLIENT_ID}
+      - X_CLIENT_SECRET=${X_CLIENT_SECRET}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
     volumes:
       - web_data:/app/data
     networks:
       - internal_net
 
   n8n:
-    image: n8nio/n8n:latest
+    # Версия закреплена: в новых мажорных версиях n8n удаляет старые узлы
+    image: n8nio/n8n:3.7.5
     container_name: maydi_n8n
     restart: unless-stopped
     user: "node" # Запуск от имени непривилегированного пользователя для безопасности и корректных прав на volume
@@ -49,6 +56,9 @@ services:
       - WEBHOOK_URL=http://localhost:5678/
       - N8N_EDITOR_BASE_URL=http://localhost:5678/
       - GENERIC_TIMEZONE=Asia/Almaty
+      # Ключ для запросов к приложению: workflow читает его через $env
+      - EXTERNAL_API_SECRET=${EXTERNAL_API_SECRET:?задайте EXTERNAL_API_SECRET в .env}
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
     volumes:
       - n8n_data:/home/node/.n8n
     networks:

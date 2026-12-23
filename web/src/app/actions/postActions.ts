@@ -10,6 +10,7 @@ import { writeFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { getCurrentUser } from './authActions'
+import { checkPost } from '@/lib/limits'
 
 const google = createGoogleGenerativeAI({
   apiKey: process.env.GEMINI_API_KEY || ''
@@ -64,35 +65,78 @@ export async function getChannels() {
   })
 }
 
-export async function upsertPost(data: any) {
+export async function upsertPost(data: any): Promise<{ error?: string }> {
   const session = await getCurrentUser()
-  if (!session) throw new Error('Unauthorized')
+  if (!session) return { error: 'Войдите в аккаунт заново' }
 
   if (data.status === 'SCHEDULED' && !data.scheduledAt) {
-    throw new Error('For SCHEDULED status, scheduledAt is required.')
+    return { error: 'Укажите дату и время публикации' }
   }
 
-  const { id, channelIds, platform, attachments, userId, ...rest } = data
+  if (!['DRAFT', 'SCHEDULED'].includes(data.status)) {
+    return { error: 'Недопустимый статус' }
+  }
+
+  const { id, channelIds, attachments } = data
+  // Берём только поля редактора: остальное клиент задавать не должен
+  const rest = {
+    title: data.title,
+    content: data.content,
+    status: data.status,
+    source: data.source,
+    aiPrompt: data.aiPrompt,
+    scheduledAt: data.scheduledAt
+  }
+  if (attachments?.some((a: any) => !/^\/api\/uploads\/[0-9a-f-]{36}\.[^./\\]+$/i.test(a.url))) {
+    return { error: 'Недопустимое вложение' }
+  }
+  // Участник может публиковать только в свои каналы
+  if (session.role !== 'ADMIN' && channelIds?.length) {
+    const own = await prisma.channel.count({ where: { id: { in: channelIds }, userId: session.userId } })
+    if (own !== new Set(channelIds).size) return { error: 'Нет доступа' }
+  }
   let updatedPost;
 
+  if (data.status === 'SCHEDULED') {
+    const channels = await prisma.channel.findMany({ where: { id: { in: channelIds || [] } } })
+    // При повторе после ошибки уже вышедшие каналы не отправляются и не проверяются
+    const published = id
+      ? await prisma.postChannel.findMany({ where: { postId: id, status: 'PUBLISHED', post: { status: { not: 'PUBLISHED' } } } })
+      : []
+    const toSend = channels.filter(c => !published.some(p => p.channelId === c.id))
+    const problems = channels.length && !toSend.length
+      ? []
+      : checkPost({ content: data.content || '', attachments: attachments || [] }, toSend)
+    if (problems.length) return { error: problems.join('. ') }
+  }
+
   if (id) {
+    const existing = await prisma.post.findUnique({ where: { id } })
+    // Уже вышедший пост, который планируют заново, отправляется во все каналы.
+    // У поста с ошибкой статусы сохраняются: повтор пойдёт только туда, где он не вышел.
+    const resendAll = existing?.status === 'PUBLISHED'
     // Проверка прав на редактирование
-    if (session.role !== 'ADMIN') {
-      const existing = await prisma.post.findUnique({ where: { id } })
-      if (!existing || existing.userId !== session.userId) {
-        throw new Error('Forbidden')
-      }
+    if (session.role !== 'ADMIN' && existing?.userId !== session.userId) {
+      return { error: 'Нет доступа' }
+    }
+    // Сохранение вернуло бы пост в очередь и отправило его второй раз
+    if (existing?.status === 'PUBLISHING') {
+      return { error: 'Пост сейчас публикуется. Дождитесь результата.' }
     }
 
     updatedPost = await prisma.post.update({
-      where: { id },
+      where: { id, status: { not: 'PUBLISHING' } },
       data: {
         ...rest,
+        errorMessage: null,
         channels: {
-          deleteMany: {},
-          create: channelIds?.map((cId: string) => ({
-            channel: { connect: { id: cId } }
-          })) || []
+          // Оставшиеся каналы не пересоздаём, чтобы не потерять их статусы
+          deleteMany: { channelId: { notIn: channelIds || [] } },
+          upsert: (channelIds || []).map((cId: string) => ({
+            where: { postId_channelId: { postId: id, channelId: cId } },
+            create: { channelId: cId },
+            update: resendAll ? { status: 'PENDING', errorMessage: null, externalPostId: null } : {}
+          }))
         },
         attachments: {
           deleteMany: {},
@@ -102,7 +146,12 @@ export async function upsertPost(data: any) {
           })) || []
         }
       }
+    }).catch((e: any) => {
+      // Очередь забрала пост между проверкой и сохранением
+      if (e.code === 'P2025') return null
+      throw e
     })
+    if (!updatedPost) return { error: 'Пост сейчас публикуется. Дождитесь результата.' }
   } else {
     updatedPost = await prisma.post.create({
       data: {
@@ -156,6 +205,7 @@ export async function upsertPost(data: any) {
   }
 
   revalidatePath('/')
+  return {}
 }
 
 export async function deletePost(id: string) {
@@ -220,17 +270,19 @@ export async function updatePostDate(id: string, newDate: Date) {
   revalidatePath('/')
 }
 
-export async function generatePost(prompt: string, format: string, aiModel: string = 'gemini') {
+export async function generatePost(prompt: string, format: string, aiModel: string = 'gemini'): Promise<{ text?: string; error?: string }> {
+  if (!(await getCurrentUser())) return { error: 'Войдите в аккаунт заново' }
+
   let systemPrompt = `Ты — Senior Full-Stack разработчик и фаундер AI-студии maydi. Напиши пост для соцсетей на основе тезисов пользователя.
 Формат, стиль и язык: ${format}.
 Строгие правила: пиши лаконично, структурированно, без воды и клише. Если формат требует английского - пиши на английском. Если указан Twitter/X - делай коротко. Если LinkedIn - профессионально, но живо. В конце мягкий Call-to-Action.`
 
   let selectedModel;
   if (aiModel === 'gemini') {
-    if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY не настроен в .env файле')
+    if (!process.env.GEMINI_API_KEY) return { error: 'GEMINI_API_KEY не настроен в .env файле' }
     selectedModel = google('gemini-1.5-pro-latest')
   } else {
-    if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY не настроен в .env файле')
+    if (!process.env.OPENAI_API_KEY) return { error: 'OPENAI_API_KEY не настроен в .env файле' }
     const openai = createOpenAI({ apiKey: process.env.OPENAI_API_KEY })
     
     // Маппинг запрошенных названий (5.4) на реальные модели OpenAI (4o)
@@ -242,15 +294,22 @@ export async function generatePost(prompt: string, format: string, aiModel: stri
     selectedModel = openai(actualModelName)
   }
 
-  const { text } = await generateText({
-    model: selectedModel,
-    system: systemPrompt,
-    prompt: prompt
-  })
-  return text
+  try {
+    const { text } = await generateText({
+      model: selectedModel,
+      system: systemPrompt,
+      prompt: prompt
+    })
+    return { text }
+  } catch (e: any) {
+    console.error('[AI] Ошибка генерации:', e)
+    return { error: e.message || 'Сервис генерации не ответил' }
+  }
 }
 
 export async function uploadMedia(formData: FormData) {
+  if (!(await getCurrentUser())) throw new Error('Unauthorized')
+
   const file = formData.get('file') as File
   if (!file) {
     throw new Error('No file provided')

@@ -3,7 +3,21 @@
 import React, { useState } from 'react'
 import { generatePost, upsertPost, deletePost, uploadMedia, getChannels } from '@/app/actions/postActions'
 import { DialogModal, DialogState } from './DialogModal'
+import { checkPost, textLength, TEXT_LIMITS } from '@/lib/limits'
 import { X, Sparkles, Send, Save, Trash, Clock, AlignLeft, Send as TelegramIcon, MessageCircle, Paperclip, Loader2 } from 'lucide-react'
+
+// datetime-local ждёт местное время; toISOString() дал бы UTC и сдвигал пост при каждом сохранении
+function toLocalInput(value: string | Date): string {
+  const d = new Date(value)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+const CHANNEL_STATUS: Record<string, [string, string]> = {
+  PENDING: ['не отправлялся', 'text-zinc-500'],
+  SENDING: ['отправляется', 'text-sky-300'],
+  PUBLISHED: ['опубликован', 'text-emerald-300'],
+  ERROR: ['ошибка', 'text-rose-300']
+}
 
 export function PostModal({ post, date, onClose }: { post?: any, date?: Date, onClose: () => void }) {
   const [tab, setTab] = useState<'manual' | 'ai'>('manual')
@@ -31,8 +45,8 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
   
   const [scheduledAt, setScheduledAt] = useState<string>(
     post?.scheduledAt 
-      ? new Date(post.scheduledAt).toISOString().slice(0, 16) 
-      : (date ? new Date(date).toISOString().slice(0, 16) : '')
+      ? toLocalInput(post.scheduledAt)
+      : (date ? toLocalInput(date) : '')
   )
   
   const [attachments, setAttachments] = useState<{url: string, type: string}[]>(post?.attachments || [])
@@ -40,6 +54,15 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
   // Derived state
   const selectedChannelsData = channels.filter(c => selectedChannelIds.includes(c.id));
   const platform = selectedChannelsData.length > 0 ? selectedChannelsData[0].platform : 'LINKEDIN';
+
+  // Каналы, куда пост уже вышел, при повторе после ошибки не отправляются и не проверяются
+  const alreadySent: string[] = post && post.status !== 'PUBLISHED'
+    ? post.channels.filter((pc: any) => pc.status === 'PUBLISHED').map((pc: any) => pc.channelId)
+    : []
+  const toSend = selectedChannelsData.filter(c => !alreadySent.includes(c.id))
+  const problems = isLoadingChannels || (selectedChannelsData.length > 0 && toSend.length === 0)
+    ? []
+    : checkPost({ content, attachments }, toSend)
   const [showChannelDropdown, setShowChannelDropdown] = useState(false);
 
   // AI State
@@ -101,8 +124,12 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
   const handleGenerate = async () => {
     setIsGenerating(true)
     try {
-      const generated = await generatePost(aiPrompt, format, aiModel)
-      setContent(generated)
+      const { text, error } = await generatePost(aiPrompt, format, aiModel)
+      if (error || !text) {
+        setDialog({ isOpen: true, type: 'alert', message: 'Ошибка генерации: ' + (error || 'пустой ответ') })
+        return
+      }
+      setContent(text)
       setTab('manual')
     } catch (e: any) {
       setDialog({ isOpen: true, type: 'alert', message: 'Ошибка генерации: ' + e.message })
@@ -113,7 +140,7 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
 
   const handleSave = async (newStatus: string, overrideDate?: Date) => {
     try {
-      await upsertPost({
+      const { error } = await upsertPost({
         id: post?.id,
         title,
         content,
@@ -124,6 +151,10 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
         scheduledAt: overrideDate ? overrideDate : (scheduledAt ? new Date(scheduledAt) : null),
         attachments
       })
+      if (error) {
+        setDialog({ isOpen: true, type: 'alert', message: error })
+        return
+      }
       onClose()
     } catch (e: any) {
       setDialog({ isOpen: true, type: 'alert', message: e.message })
@@ -311,8 +342,16 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="block text-sm font-medium text-zinc-400">Текст поста</label>
-                    <span className={`text-xs ${content.length > 280 && platform === 'X' ? 'text-rose-500' : (content.length > 500 && platform === 'THREADS' ? 'text-rose-500' : 'text-zinc-500')}`}>
-                      {content.length} {platform === 'THREADS' ? '/ 500' : (platform === 'X' ? '/ 280' : '')} символов
+                    <span className="text-xs text-zinc-500 flex gap-3">
+                      {(selectedChannelsData.length ? Array.from(new Set(selectedChannelsData.map(c => c.platform as string))) : [platform]).map(p => {
+                        const length = textLength(p, content)
+                        const limit = TEXT_LIMITS[p]
+                        return (
+                          <span key={p} className={limit && length > limit ? 'text-rose-500' : ''}>
+                            {p}: {length}{limit ? ` / ${limit}` : ''}
+                          </span>
+                        )
+                      })}
                     </span>
                   </div>
                     <textarea 
@@ -450,6 +489,37 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
           </div>
         </div>
 
+        {post?.channels?.some((pc: any) => pc.status !== 'PENDING') && (
+          <ul aria-label="Статус по каналам" className="px-4 py-2 border-t border-zinc-800 text-sm space-y-1 max-h-32 overflow-y-auto">
+            {post.channels.map((pc: any) => {
+              const [label, color] = CHANNEL_STATUS[pc.status] || CHANNEL_STATUS.PENDING
+              return (
+                <li key={pc.channelId} className="flex gap-2">
+                  <span className="text-zinc-300 shrink-0">{pc.channel.name}</span>
+                  <span className={color}>{label}{pc.errorMessage ? `: ${pc.errorMessage}` : ''}</span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {post?.status === 'ERROR' && (
+          <div className="px-4 py-2 border-t border-rose-500/30 bg-rose-950/40 text-rose-300 text-sm">
+            {post.channels?.some((pc: any) => pc.status === 'PUBLISHED')
+              ? 'Повторная отправка пойдёт только в каналы, где пост не вышел.'
+              : post.channels?.some((pc: any) => pc.status === 'ERROR')
+                ? 'Пост не вышел ни в одном канале. Повторная отправка пойдёт во все.'
+                : `${post.errorMessage || 'Ошибка публикации'}. Повторная отправка пойдёт во все выбранные каналы.`}
+          </div>
+        )}
+
+        {problems.length > 0 && (
+          <div role="status" aria-label="Что мешает запланировать" className="px-4 py-2 border-t border-amber-500/30 bg-amber-950/40 text-amber-300 text-sm max-h-28 overflow-y-auto">
+            <div className="font-medium">Запланировать пока нельзя, черновик сохранить можно:</div>
+            <ul>{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
+          </div>
+        )}
+
         {/* Footer Actions */}
         <div className="flex justify-between p-4 border-t border-zinc-800 bg-zinc-950">
           <div>
@@ -468,18 +538,20 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
               <Save size={20} />
             </button>
             <button 
+              disabled={isLoadingChannels || problems.length > 0} 
               onClick={() => {
                 const now = new Date()
-                setScheduledAt(now.toISOString().slice(0, 16))
+                setScheduledAt(toLocalInput(now))
                 handleSave('SCHEDULED', now)
               }}
-              className="px-4 py-2 rounded bg-indigo-600 text-white hover:bg-indigo-500 font-medium transition-colors flex items-center gap-2"
+              className="px-4 py-2 rounded bg-indigo-600 text-white hover:bg-indigo-500 font-medium transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Sparkles size={16} /> Сейчас
             </button>
             <button 
+              disabled={isLoadingChannels || problems.length > 0} 
               onClick={() => handleSave('SCHEDULED')}
-              className="px-4 py-2 rounded bg-white text-black hover:bg-zinc-200 font-medium transition-colors flex items-center gap-2"
+              className="px-4 py-2 rounded bg-white text-black hover:bg-zinc-200 font-medium transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Send size={16} /> Запланировать
             </button>
