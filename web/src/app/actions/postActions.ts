@@ -98,6 +98,9 @@ export async function upsertPost(data: any): Promise<{ error?: string }> {
 
   if (id) {
     const existing = await prisma.post.findUnique({ where: { id } })
+    // Уже вышедший пост, который планируют заново, отправляется во все каналы.
+    // У поста с ошибкой статусы сохраняются: повтор пойдёт только туда, где он не вышел.
+    const resendAll = existing?.status === 'PUBLISHED'
     // Проверка прав на редактирование
     if (session.role !== 'ADMIN' && existing?.userId !== session.userId) {
       return { error: 'Нет доступа' }
@@ -113,10 +116,13 @@ export async function upsertPost(data: any): Promise<{ error?: string }> {
         ...rest,
         errorMessage: null,
         channels: {
-          deleteMany: {},
-          create: channelIds?.map((cId: string) => ({
-            channel: { connect: { id: cId } }
-          })) || []
+          // Оставшиеся каналы не пересоздаём, чтобы не потерять их статусы
+          deleteMany: { channelId: { notIn: channelIds || [] } },
+          upsert: (channelIds || []).map((cId: string) => ({
+            where: { postId_channelId: { postId: id, channelId: cId } },
+            create: { channelId: cId },
+            update: resendAll ? { status: 'PENDING', errorMessage: null, externalPostId: null } : {}
+          }))
         },
         attachments: {
           deleteMany: {},

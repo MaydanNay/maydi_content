@@ -11,6 +11,13 @@ function toLocalInput(value: string | Date): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
+const CHANNEL_STATUS: Record<string, [string, string]> = {
+  PENDING: ['не отправлялся', 'text-zinc-500'],
+  SENDING: ['отправляется', 'text-sky-300'],
+  PUBLISHED: ['опубликован', 'text-emerald-300'],
+  ERROR: ['ошибка', 'text-rose-300']
+}
+
 export function PostModal({ post, date, onClose }: { post?: any, date?: Date, onClose: () => void }) {
   const [tab, setTab] = useState<'manual' | 'ai'>('manual')
   const [title, setTitle] = useState(post?.title || '')
@@ -464,9 +471,27 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
           </div>
         </div>
 
-        {post?.status === 'ERROR' && post.errorMessage && (
+        {post?.channels?.some((pc: any) => pc.status !== 'PENDING') && (
+          <ul aria-label="Статус по каналам" className="px-4 py-2 border-t border-zinc-800 text-sm space-y-1 max-h-32 overflow-y-auto">
+            {post.channels.map((pc: any) => {
+              const [label, color] = CHANNEL_STATUS[pc.status] || CHANNEL_STATUS.PENDING
+              return (
+                <li key={pc.channelId} className="flex gap-2">
+                  <span className="text-zinc-300 shrink-0">{pc.channel.name}</span>
+                  <span className={color}>{label}{pc.errorMessage ? `: ${pc.errorMessage}` : ''}</span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {post?.status === 'ERROR' && (
           <div className="px-4 py-2 border-t border-rose-500/30 bg-rose-950/40 text-rose-300 text-sm">
-            {post.errorMessage.replace(/\.?$/, '.')} Повторное планирование отправит пост во все выбранные каналы.
+            {post.channels?.some((pc: any) => pc.status === 'PUBLISHED')
+              ? 'Повторная отправка пойдёт только в каналы, где пост не вышел.'
+              : post.channels?.some((pc: any) => pc.status === 'ERROR')
+                ? 'Пост не вышел ни в одном канале. Повторная отправка пойдёт во все.'
+                : `${post.errorMessage || 'Ошибка публикации'}. Повторная отправка пойдёт во все выбранные каналы.`}
           </div>
         )}
 

@@ -758,6 +758,10 @@
               "value": "={{ $('Split Targets Array').item.json.id }}"
             },
             {
+              "name": "channelId",
+              "value": "={{ $('Split Targets Array').item.json.targets.channelId }}"
+            },
+            {
               "name": "status",
               "value": "PUBLISHED"
             }
@@ -799,12 +803,16 @@
               "value": "={{ $('Split Targets Array').item.json.id }}"
             },
             {
+              "name": "channelId",
+              "value": "={{ $('Split Targets Array').item.json.targets.channelId }}"
+            },
+            {
               "name": "status",
               "value": "ERROR"
             },
             {
               "name": "errorMessage",
-              "value": "={{ $('Split Targets Array').item.json.targets.platform + ': ' + ($json.error?.message ?? $json.error ?? 'ошибка публикации') }}"
+              "value": "={{ $json.error?.message ?? $json.error ?? 'ошибка публикации' }}"
             }
           ]
         },
