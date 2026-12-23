@@ -499,24 +499,17 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.accessToken }}"
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
             },
             {
               "name": "X-Restli-Protocol-Version",
               "value": "2.0.0"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
             }
           ]
         },
         "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            {}
-          ]
-        },
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ author: 'urn:li:person:' + String($('Split Targets Array').item.json.targets.accountId).replace('urn:li:person:', ''), lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: $('Split Targets Array').item.json.content }, shareMediaCategory: 'NONE' } }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }) }}",
         "options": {}
       },
       "id": "586e4992-4885-40a4-ab4a-f3829dff27c2",
@@ -538,20 +531,13 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.accessToken }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
             }
           ]
         },
         "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            {}
-          ]
-        },
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ media_type: 'TEXT', text: $('Split Targets Array').item.json.content }) }}",
         "options": {}
       },
       "id": "2aa09f58-713b-42ba-868f-fa3cbb7fcfde",
@@ -566,7 +552,8 @@
     },
     {
       "parameters": {
-        "jsCode": "// Формируем RFC-2822 MIME-письмо и кодируем в base64url для Gmail API\nconst to = $input.item.json.accountId;\nconst subject = $input.item.json.title || 'Новый пост';\nconst content = $input.item.json.content;\n\n// Тему кодируем в encoded-word UTF-8 формат (стандарт RFC 2047)\nconst encodedSubject = `=?utf-8?B?${Buffer.from(subject).toString('base64')}?=`;\n\n// Собираем полный MIME-конверт (RFC 2822)\nconst mimeLines = [\n  `To: ${to}`,\n  `Subject: ${encodedSubject}`,\n  'Content-Type: text/html; charset=utf-8',\n  'MIME-Version: 1.0',\n  '',\n  content\n];\n\n// Gmail API требует base64url-кодированное MIME-сообщение\nconst rawMessage = Buffer.from(mimeLines.join('\\r\\n')).toString('base64url');\n\nreturn [{ json: { ...$input.item.json, rawMessage } }];"
+        "jsCode": "// Формируем RFC 2822 письмо и кодируем в base64url для Gmail API\nconst post = $input.item.json;\nif (post.attachments.length > 0) {\n  throw new Error('вложения в письме пока не поддерживаются');\n}\n\n// Тему кодируем как encoded-word UTF-8 (RFC 2047)\nconst subject = `=?utf-8?B?${Buffer.from(post.title || 'Новый пост').toString('base64')}?=`;\n\nconst message = [\n  `To: ${post.targets.accountId}`,\n  `Subject: ${subject}`,\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=utf-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(post.content).toString('base64').replace(/.{76}/g, '$&\\r\\n')\n].join('\\r\\n');\n\nreturn { json: { ...post, rawMessage: Buffer.from(message).toString('base64url') } };",
+        "mode": "runOnceForEachItem"
       },
       "id": "f36210ff-3139-4af6-8e53-8107133ec5ff",
       "name": "Gmail: Build MIME",
@@ -587,20 +574,13 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.accessToken }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
             }
           ]
         },
         "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            {}
-          ]
-        },
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ raw: $json.rawMessage }) }}",
         "options": {}
       },
       "id": "cb2711f5-e35f-4a8c-85e8-87934097f1d4",
@@ -624,12 +604,13 @@
           },
           "conditions": [
             {
-              "id": "yt-has-video",
-              "leftValue": "={{ $json.attachments[0] }}",
+              "id": "74da4a1e-579a-5de8-9f7b-5fdef9afa833",
+              "leftValue": "={{ $json.attachments.length === 1 && $json.attachments[0].type === 'VIDEO' }}",
               "rightValue": "",
               "operator": {
-                "type": "object",
-                "operation": "exists"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -676,24 +657,17 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.accessToken }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
             },
             {
               "name": "X-Upload-Content-Type",
-              "value": "video/mp4"
+              "value": "={{ $binary.data.mimeType }}"
             }
           ]
         },
         "sendBody": true,
-        "bodyParameters": {
-          "parameters": [
-            {}
-          ]
-        },
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ snippet: { title: ($('Split Targets Array').item.json.title || $('Split Targets Array').item.json.content.split('\\n')[0] || 'Новое видео').replace(/[<>]/g, '').slice(0, 100), description: $('Split Targets Array').item.json.content.replace(/[<>]/g, '') }, status: { privacyStatus: 'public' } }) }}",
         "options": {
           "response": {
             "response": {
@@ -714,7 +688,8 @@
     },
     {
       "parameters": {
-        "jsCode": "// Извлекаем Upload URI из Location-заголовка ответа YouTube API\nconst headers = $input.item.json.headers || {};\nconst uploadUrl = headers.location || headers.Location;\n\nif (!uploadUrl) {\n  throw new Error(\n    '[YouTube] Location header отсутствует в ответе YouTube API. ' +\n    'Убедитесь, что токен имеет права youtube.upload и что YouTube Data API v3 включён в Google Cloud Console.'\n  );\n}\n\n// Восстанавливаем исходные данные поста и бинарное видео из ноды YT: Download Video\n// (после fullResponse json заменился на {status, headers, body}, поэтому берём из предыдущей ноды)\nconst prev = $('YT: Download Video').item;\n\nreturn [{\n  json: {\n    ...prev.json,\n    uploadUrl\n  },\n  binary: prev.binary\n}];"
+        "jsCode": "// Upload URI приходит в заголовке Location\nconst headers = $input.item.json.headers || {};\nconst uploadUrl = headers.location || headers.Location;\n\nif (!uploadUrl) {\n  throw new Error('YouTube не вернул Location: проверьте право youtube.upload и YouTube Data API v3');\n}\n\n// Ответ заменил данные элемента, поэтому видео берём из YT: Download Video\nreturn { json: { uploadUrl }, binary: $('YT: Download Video').item.binary };",
+        "mode": "runOnceForEachItem"
       },
       "id": "8fdfa467-d515-4da0-9992-0834dbe3cdcf",
       "name": "YT: Extract Upload URL",
@@ -735,11 +710,11 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.accessToken }}"
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
             },
             {
               "name": "Content-Type",
-              "value": "video/mp4"
+              "value": "={{ $binary.data.mimeType }}"
             }
           ]
         },
@@ -843,6 +818,309 @@
         1024,
         2720
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "987bf204-6888-5456-b242-908661393349",
+              "leftValue": "={{ $json.attachments.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9a64b879-ed90-5930-ad5f-9969fd7e781b",
+      "name": "LinkedIn: IF Has Media?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "6b5c2b40-f32d-5084-9727-cb9efd7df26e",
+              "leftValue": "={{ $json.attachments.length === 1 && ['IMAGE', 'VIDEO'].includes($json.attachments[0].type) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "69a1758c-b5a9-59ca-b090-ba76b3670d8b",
+      "name": "LinkedIn: IF Supported?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        128,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "throw new Error(\"поддерживается только одно фото или одно видео\");"
+      },
+      "id": "0391c9ce-d8cf-5a3a-87f6-c5c31147d8ca",
+      "name": "LinkedIn: Unsupported Media",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        880
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/assets?action=registerUpload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
+            },
+            {
+              "name": "X-Restli-Protocol-Version",
+              "value": "2.0.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ registerUploadRequest: { recipes: ['urn:li:digitalmediaRecipe:feedshare-' + $('Split Targets Array').item.json.attachments[0].type.toLowerCase()], owner: 'urn:li:person:' + String($('Split Targets Array').item.json.targets.accountId).replace('urn:li:person:', ''), serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }] } }) }}",
+        "options": {}
+      },
+      "id": "5d00d3bf-c958-5dfb-84ff-1e9d833d2785",
+      "name": "LinkedIn: Register Upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        352,
+        700
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Split Targets Array').item.json.attachments[0].url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "7db27c22-fe17-5b30-819f-0c223e4d0d19",
+      "name": "LinkedIn: Download Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        576,
+        700
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('LinkedIn: Register Upload').item.json.value.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "5a347da2-9eb1-5550-81bd-c32b506bd6f1",
+      "name": "LinkedIn: Upload Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        800,
+        700
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
+            },
+            {
+              "name": "X-Restli-Protocol-Version",
+              "value": "2.0.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ author: 'urn:li:person:' + String($('Split Targets Array').item.json.targets.accountId).replace('urn:li:person:', ''), lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: $('Split Targets Array').item.json.content }, shareMediaCategory: $('Split Targets Array').item.json.attachments[0].type, media: [{ status: 'READY', media: $('LinkedIn: Register Upload').item.json.value.asset }] } }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }) }}",
+        "options": {}
+      },
+      "id": "ac5408b5-f661-5a75-89da-c22d0c9064b3",
+      "name": "LinkedIn Post (Media)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1024,
+        700
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "7b717800-7ca4-5916-afbb-ae2accbff1ab",
+              "leftValue": "={{ $json.attachments.length === 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2218f707-529f-5c4f-9689-e062932fd582",
+      "name": "Threads: IF Text Only?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        2000
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "throw new Error(\"вложения пока не поддерживаются, только текст\");"
+      },
+      "id": "59686e10-de44-5a7a-9360-c02bd704ca89",
+      "name": "Threads: Unsupported Media",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        2060
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      },
+      "id": "9747382f-7e08-5b58-9e4f-b3a8ef609f0d",
+      "name": "Threads: Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        320,
+        1952
+      ],
+      "webhookId": "09b9d9ab-c05a-59c6-b885-3a5cdf7087df"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.threads.net/v1.0/me/threads_publish",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Split Targets Array').item.json.targets.accessToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ creation_id: $('Threads Post').item.json.id }) }}",
+        "options": {}
+      },
+      "id": "a0e23b5c-4fea-57ef-84a7-9e8aef1cdc58",
+      "name": "Threads: Publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        544,
+        1952
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "throw new Error(\"нужно ровно одно видео\");"
+      },
+      "id": "54a239a2-f4f2-565f-8a4e-b23d697177ba",
+      "name": "YT: No Video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        2720
+      ],
+      "onError": "continueErrorOutput"
     }
   ],
   "pinData": {},
@@ -1010,7 +1288,7 @@
       "main": [
         [
           {
-            "node": "Mark as Published",
+            "node": "Threads: Wait",
             "type": "main",
             "index": 0
           }
@@ -1071,7 +1349,7 @@
         ],
         [
           {
-            "node": "Mark as Published",
+            "node": "YT: No Video",
             "type": "main",
             "index": 0
           }
@@ -1161,14 +1439,14 @@
         ],
         [
           {
-            "node": "LinkedIn Post",
+            "node": "LinkedIn: IF Has Media?",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Threads Post",
+            "node": "Threads: IF Text Only?",
             "type": "main",
             "index": 0
           }
@@ -1219,6 +1497,197 @@
         [
           {
             "node": "Fetch Pending Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn: Unsupported Media": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn: IF Has Media?": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn: IF Supported?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "LinkedIn Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn: IF Supported?": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn: Register Upload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "LinkedIn: Unsupported Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn: Register Upload": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn: Download Media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn: Download Media": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn: Upload Media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn: Upload Media": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn Post (Media)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn Post (Media)": {
+      "main": [
+        [
+          {
+            "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Threads: Unsupported Media": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Threads: IF Text Only?": {
+      "main": [
+        [
+          {
+            "node": "Threads Post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Threads: Unsupported Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Threads: Wait": {
+      "main": [
+        [
+          {
+            "node": "Threads: Publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Threads: Publish": {
+      "main": [
+        [
+          {
+            "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YT: No Video": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }
