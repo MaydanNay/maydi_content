@@ -10,6 +10,7 @@ import { writeFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { getCurrentUser } from './authActions'
+import { checkPost } from '@/lib/limits'
 
 const google = createGoogleGenerativeAI({
   apiKey: process.env.GEMINI_API_KEY || ''
@@ -95,6 +96,19 @@ export async function upsertPost(data: any): Promise<{ error?: string }> {
     if (own !== new Set(channelIds).size) return { error: 'Нет доступа' }
   }
   let updatedPost;
+
+  if (data.status === 'SCHEDULED') {
+    const channels = await prisma.channel.findMany({ where: { id: { in: channelIds || [] } } })
+    // При повторе после ошибки уже вышедшие каналы не отправляются и не проверяются
+    const published = id
+      ? await prisma.postChannel.findMany({ where: { postId: id, status: 'PUBLISHED', post: { status: { not: 'PUBLISHED' } } } })
+      : []
+    const toSend = channels.filter(c => !published.some(p => p.channelId === c.id))
+    const problems = channels.length && !toSend.length
+      ? []
+      : checkPost({ content: data.content || '', attachments: attachments || [] }, toSend)
+    if (problems.length) return { error: problems.join('. ') }
+  }
 
   if (id) {
     const existing = await prisma.post.findUnique({ where: { id } })
