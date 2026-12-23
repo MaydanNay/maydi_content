@@ -38,6 +38,8 @@ async function sendRequest(botToken: string, method: string, payload: Record<str
   
   const options: RequestInit = {
     method: 'POST',
+    // Зависший запрос задержал бы ответ очереди для остальных площадок
+    signal: AbortSignal.timeout(120_000)
   };
 
   if (isMultipart) {

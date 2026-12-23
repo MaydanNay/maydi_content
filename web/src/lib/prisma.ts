@@ -1,11 +1,10 @@
 import { PrismaClient } from '@prisma/client'
-import { PrismaLibSql } from '@prisma/adapter-libsql'
-import { createClient } from '@libsql/client'
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient }
 
 if (!globalForPrisma.prisma) {
-  const adapter = new PrismaLibSql({
+  const adapter = new PrismaBetterSqlite3({
     url: process.env.DATABASE_URL || 'file:./dev.db',
   })
   globalForPrisma.prisma = new PrismaClient({ adapter })

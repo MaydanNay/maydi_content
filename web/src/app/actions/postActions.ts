@@ -125,7 +125,7 @@ export async function upsertPost(data: any): Promise<{ error?: string }> {
     }
 
     updatedPost = await prisma.post.update({
-      where: { id },
+      where: { id, status: { not: 'PUBLISHING' } },
       data: {
         ...rest,
         errorMessage: null,
@@ -146,7 +146,12 @@ export async function upsertPost(data: any): Promise<{ error?: string }> {
           })) || []
         }
       }
+    }).catch((e: any) => {
+      // Очередь забрала пост между проверкой и сохранением
+      if (e.code === 'P2025') return null
+      throw e
     })
+    if (!updatedPost) return { error: 'Пост сейчас публикуется. Дождитесь результата.' }
   } else {
     updatedPost = await prisma.post.create({
       data: {

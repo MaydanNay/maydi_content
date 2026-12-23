@@ -1,8 +1,7 @@
 import { PrismaClient } from '@prisma/client'
-import { PrismaLibSql } from '@prisma/adapter-libsql'
-import { createClient } from '@libsql/client'
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
 
-const adapter = new PrismaLibSql({ url: 'file:/app/data/dev.db' })
+const adapter = new PrismaBetterSqlite3({ url: 'file:/app/data/dev.db' })
 const prisma = new PrismaClient({ adapter })
 
 async function main() {

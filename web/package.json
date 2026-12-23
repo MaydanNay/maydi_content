@@ -11,8 +11,7 @@
   "dependencies": {
     "@ai-sdk/google": "^4.0.37",
     "@ai-sdk/openai": "^4.0.36",
-    "@libsql/client": "^0.17.4",
-    "@prisma/adapter-libsql": "^7.9.1",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
     "@prisma/client": "^7.9.1",
     "ai": "^7.0.56",
     "bcryptjs": "^3.0.3",

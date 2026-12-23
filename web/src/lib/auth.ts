@@ -27,7 +27,8 @@ export async function createSession(userId: string, role: string) {
   cookieStore.set('session', session, {
     expires,
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    // Secure-cookie браузер не примет по http, и вход на http://IP:3000 не работал бы
+    secure: (process.env.NEXT_PUBLIC_APP_URL || '').startsWith('https://'),
     sameSite: 'lax',
     path: '/',
   })

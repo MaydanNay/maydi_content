@@ -49,7 +49,7 @@ export async function getThreadsAccessToken(connectionId: string): Promise<strin
 
   try {
     const query = new URLSearchParams({ grant_type: 'th_refresh_token', access_token: token })
-    const fresh = await readToken(await fetch(`${GRAPH}/refresh_access_token?${query}`))
+    const fresh = await readToken(await fetch(`${GRAPH}/refresh_access_token?${query}`, { signal: AbortSignal.timeout(30_000) }))
     await prisma.socialConnection.update({
       where: { id: connectionId },
       data: {

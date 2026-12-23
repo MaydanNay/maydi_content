@@ -29,7 +29,8 @@ export async function requestXToken(params: Record<string, string>): Promise<XTo
       'Content-Type': 'application/x-www-form-urlencoded',
       Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`
     },
-    body: new URLSearchParams(params)
+    body: new URLSearchParams(params),
+    signal: AbortSignal.timeout(30_000)
   })
   const data = await response.json()
   if (!response.ok || !data.access_token) {
@@ -77,7 +78,8 @@ async function xRequest(token: string, url: string, body?: unknown) {
       Authorization: `Bearer ${token}`,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
     },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000)
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {

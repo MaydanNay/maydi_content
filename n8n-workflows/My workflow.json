@@ -63,8 +63,8 @@
       },
       "id": "345c0527-737a-41ac-b6d0-d4bac56a2bc5",
       "name": "Split Targets Array",
-      "type": "n8n-nodes-base.itemLists",
-      "typeVersion": 3,
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
       "position": [
         -544,
         1856
@@ -776,7 +776,11 @@
       "position": [
         1024,
         1856
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -825,7 +829,11 @@
       "position": [
         1024,
         2720
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {

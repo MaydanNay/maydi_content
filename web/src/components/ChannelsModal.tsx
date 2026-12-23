@@ -9,6 +9,7 @@ import { Dropdown } from './Dropdown'
 import { getUsers } from '../app/actions/userActions'
 
 interface Channel {
+  socialConnectionId?: string | null
   id: string
   name: string
   platform: string
@@ -36,6 +37,15 @@ const PLATFORMS = [
   'CUSTOM',
   'OTHER'
 ]
+
+// Вход в аккаунт для уже созданных каналов
+const RECONNECT: Record<string, string> = {
+  LINKEDIN: '/api/oauth/linkedin/init',
+  X: '/api/oauth/x/init',
+  THREADS: '/api/oauth/threads/init',
+  GMAIL: '/api/oauth/google/init?service=gmail',
+  YOUTUBE: '/api/oauth/google/init?service=youtube'
+}
 
 export function ChannelsModal({ onClose }: ChannelsModalProps) {
   const [channels, setChannels] = useState<Channel[]>([])
@@ -270,6 +280,15 @@ export function ChannelsModal({ onClose }: ChannelsModalProps) {
                 </div>
               )}
               
+              {currentChannel.id && RECONNECT[currentChannel.platform || ''] && currentChannel.userId === (currentUser?.id ?? currentUser?.userId) && (
+                <div className="mt-4 p-3 bg-zinc-800/60 text-zinc-300 border border-zinc-700 text-sm flex items-center justify-between gap-3">
+                  <span>{currentChannel.socialConnectionId ? 'Аккаунт подключён. Если вход истёк, подключите его заново.' : 'Аккаунт не подключён, посты в этот канал не уйдут.'}</span>
+                  <a href={RECONNECT[currentChannel.platform || '']} className="shrink-0 px-3 py-1.5 bg-zinc-700 hover:bg-zinc-600 text-white transition-colors">
+                    {currentChannel.socialConnectionId ? 'Подключить заново' : 'Подключить'}
+                  </a>
+                </div>
+              )}
+
               {currentUser?.role === 'ADMIN' && (
                 <div>
                   <label className="block text-sm text-zinc-400 mb-1">Владелец (Только для Админа)</label>

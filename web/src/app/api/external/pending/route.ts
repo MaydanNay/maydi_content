@@ -31,6 +31,7 @@ async function refreshGoogleAccessToken(encryptedRefreshToken: string): Promise<
         client_id: clientId,
         client_secret: clientSecret,
       }),
+      signal: AbortSignal.timeout(30_000)
     })
 
     const data = await response.json()

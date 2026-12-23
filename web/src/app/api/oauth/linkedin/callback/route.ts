@@ -117,8 +117,8 @@ export async function GET(request: Request) {
       })
     } else {
       // Обновляем ссылку на коннект
-      await prisma.channel.update({
-        where: { id: existingChannel.id },
+      await prisma.channel.updateMany({
+        where: { userId, platform: existingChannel.platform },
         data: { socialConnectionId: connection.id }
       })
     }
