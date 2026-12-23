@@ -14,6 +14,26 @@
     },
     {
       "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "3f0d6c1e-8a57-4c1b-9d2e-5b7a4f9c2e10",
+      "name": "Schedule (every 5 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -976,
+        2048
+      ]
+    },
+    {
+      "parameters": {
         "url": "http://web:3000/api/external/pending",
         "sendHeaders": true,
         "headerParameters": {
@@ -746,8 +766,12 @@
         "bodyParameters": {
           "parameters": [
             {
-              "name": "id",
+              "name": "postId",
               "value": "={{ $('Split Targets Array').item.json.id }}"
+            },
+            {
+              "name": "status",
+              "value": "PUBLISHED"
             }
           ]
         },
@@ -1035,6 +1059,17 @@
         [
           {
             "node": "TG: sendDocument",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule (every 5 min)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Posts",
             "type": "main",
             "index": 0
           }
