@@ -10,7 +10,7 @@ export async function GET() {
 
   const clientId = process.env.X_CLIENT_ID
   if (!clientId) {
-    return NextResponse.json({ error: 'X OAuth не настроен: отсутствует X_CLIENT_ID' }, { status: 500 })
+    return NextResponse.redirect(`${APP_URL}/?error=not_configured&service=x`)
   }
 
   // PKCE: verifier и state держим в httpOnly-куке до возврата с X

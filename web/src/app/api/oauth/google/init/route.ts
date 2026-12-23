@@ -40,7 +40,7 @@ export async function GET(request: Request) {
   const redirectUri = `${APP_URL}/api/oauth/google/callback`
 
   if (!clientId) {
-    return NextResponse.json({ error: 'Google OAuth не настроен: отсутствует GOOGLE_CLIENT_ID' }, { status: 500 })
+    return NextResponse.redirect(`${APP_URL}/profile?error=not_configured&service=${service}`)
   }
 
   // service в state говорит callback-роуту, какой провайдер записать в БД

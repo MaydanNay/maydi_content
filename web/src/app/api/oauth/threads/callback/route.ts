@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
 
   const code = request.nextUrl.searchParams.get('code')
   const state = request.nextUrl.searchParams.get('state')
-  if (!code || !state || !(await checkOAuthState('threads', state))) return back('error=oauth_failed')
+  if (!code || !state || !(await checkOAuthState('threads', state))) return back('error=oauth_failed&service=threads')
 
   try {
     const token = await exchangeThreadsCode(code, `${APP_URL}/api/oauth/threads/callback`)
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const profile = await profileResponse.json()
     if (!profileResponse.ok || !profile.id) {
       console.error('[Threads OAuth] Ошибка получения профиля:', profile)
-      return back('error=profile_fetch_failed')
+      return back('error=profile_fetch_failed&service=threads')
     }
 
     const data = {
@@ -57,6 +57,6 @@ export async function GET(request: NextRequest) {
     return back('success=threads_connected')
   } catch (err) {
     console.error('[Threads OAuth] Ошибка:', err)
-    return back('error=internal_error')
+    return back('error=internal_error&service=threads')
   }
 }

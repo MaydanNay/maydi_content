@@ -10,7 +10,7 @@ export async function GET() {
 
   const clientId = process.env.THREADS_CLIENT_ID
   if (!clientId) {
-    return NextResponse.json({ error: 'Threads не настроен: отсутствует THREADS_CLIENT_ID' }, { status: 500 })
+    return NextResponse.redirect(`${APP_URL}/?error=not_configured&service=threads`)
   }
 
   const url = new URL('https://threads.net/oauth/authorize')

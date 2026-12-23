@@ -14,13 +14,13 @@ export async function GET(request: Request) {
 
   if (error || !code || !state) {
     console.error('[Google OAuth] Ошибка или отсутствующие параметры:', { error, code: !!code, state: !!state })
-    return NextResponse.redirect(`${APP_URL}/profile?error=oauth_failed`)
+    return NextResponse.redirect(`${APP_URL}/profile?error=oauth_failed&service=google`)
   }
 
   // Владельца берём из сессии, а не из адреса
   const session = await getSession()
   if (!session || !(await checkOAuthState('google', state))) {
-    return NextResponse.redirect(`${APP_URL}/profile?error=invalid_state`)
+    return NextResponse.redirect(`${APP_URL}/profile?error=invalid_state&service=google`)
   }
   const userId = session.userId as string
   const service = state.split('.')[0]
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 
   if (!clientId || !clientSecret) {
     console.error('[Google OAuth] Отсутствуют GOOGLE_CLIENT_ID или GOOGLE_CLIENT_SECRET')
-    return NextResponse.redirect(`${APP_URL}/profile?error=google_not_configured`)
+    return NextResponse.redirect(`${APP_URL}/profile?error=not_configured&service=${service}`)
   }
 
   try {
@@ -54,7 +54,7 @@ export async function GET(request: Request) {
 
     if (!tokenResponse.ok) {
       console.error(`[Google OAuth] Ошибка обмена code → токен (${provider}):`, tokenData)
-      return NextResponse.redirect(`${APP_URL}/profile?error=token_exchange_failed`)
+      return NextResponse.redirect(`${APP_URL}/profile?error=token_exchange_failed&service=${service}`)
     }
 
     // refresh_token присутствует только при первой авторизации с access_type=offline + prompt=consent
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
 
     if (!refresh_token) {
       console.error(`[Google OAuth] refresh_token отсутствует! Убедитесь, что инициализация идёт через /api/oauth/google/init с access_type=offline и prompt=consent.`)
-      return NextResponse.redirect(`${APP_URL}/profile?error=no_refresh_token`)
+      return NextResponse.redirect(`${APP_URL}/profile?error=no_refresh_token&service=${service}`)
     }
 
     // 2. Получаем email и имя пользователя (email → providerId/accountId)
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
 
     if (!profileResponse.ok || !profileData.email) {
       console.error(`[Google OAuth] Ошибка получения профиля (${provider}):`, profileData)
-      return NextResponse.redirect(`${APP_URL}/profile?error=profile_fetch_failed`)
+      return NextResponse.redirect(`${APP_URL}/profile?error=profile_fetch_failed&service=${service}`)
     }
 
     const email: string = profileData.email
@@ -146,6 +146,6 @@ export async function GET(request: Request) {
 
   } catch (err) {
     console.error(`[Google OAuth] Необработанное исключение (${provider}):`, err)
-    return NextResponse.redirect(`${APP_URL}/profile?error=internal_error`)
+    return NextResponse.redirect(`${APP_URL}/profile?error=internal_error&service=${service}`)
   }
 }

@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code')
   const [state, verifier] = (request.cookies.get('x_oauth')?.value || '').split('.')
   if (!code || !verifier || request.nextUrl.searchParams.get('state') !== state) {
-    return back('error=oauth_failed')
+    return back('error=oauth_failed&service=x')
   }
 
   try {
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     const profile = await profileResponse.json()
     if (!profileResponse.ok) {
       console.error('[X OAuth] Ошибка получения профиля:', profile)
-      return back('error=profile_fetch_failed')
+      return back('error=profile_fetch_failed&service=x')
     }
 
     const data = {
@@ -70,6 +70,6 @@ export async function GET(request: NextRequest) {
     return back('success=x_connected')
   } catch (err) {
     console.error('[X OAuth] Ошибка:', err)
-    return back('error=internal_error')
+    return back('error=internal_error&service=x')
   }
 }

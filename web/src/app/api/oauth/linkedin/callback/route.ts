@@ -4,6 +4,8 @@ import { encrypt } from '@/lib/encryption'
 import { getSession } from '@/lib/auth'
 import { checkOAuthState } from '@/lib/oauthState'
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const code = searchParams.get('code')
@@ -11,13 +13,13 @@ export async function GET(request: Request) {
   const error = searchParams.get('error')
 
   if (error || !code || !state) {
-    return NextResponse.redirect(new URL('/?error=oauth_failed', request.url))
+    return NextResponse.redirect(`${APP_URL}/?error=oauth_failed&service=linkedin`)
   }
 
   // Владельца берём из сессии, а не из адреса
   const session = await getSession()
   if (!session || !(await checkOAuthState('linkedin', state))) {
-    return NextResponse.redirect(new URL('/?error=oauth_failed', request.url))
+    return NextResponse.redirect(`${APP_URL}/?error=oauth_failed&service=linkedin`)
   }
   const userId = session.userId as string
 
@@ -45,7 +47,7 @@ export async function GET(request: Request) {
 
     if (!tokenResponse.ok) {
       console.error('LinkedIn Token Error:', tokenData)
-      return NextResponse.redirect(new URL('/?error=token_exchange_failed', request.url))
+      return NextResponse.redirect(`${APP_URL}/?error=token_exchange_failed&service=linkedin`)
     }
 
     const { access_token, expires_in, refresh_token, refresh_token_expires_in } = tokenData
@@ -61,7 +63,7 @@ export async function GET(request: Request) {
     
     if (!profileResponse.ok) {
       console.error('LinkedIn Profile Error:', profileData)
-      return NextResponse.redirect(new URL('/?error=profile_fetch_failed', request.url))
+      return NextResponse.redirect(`${APP_URL}/?error=profile_fetch_failed&service=linkedin`)
     }
 
     // В userinfo LinkedIn sub - это URN, который нам нужен
@@ -121,10 +123,10 @@ export async function GET(request: Request) {
       })
     }
 
-    return NextResponse.redirect(new URL('/?success=linkedin_connected', request.url))
+    return NextResponse.redirect(`${APP_URL}/?success=linkedin_connected`)
 
   } catch (err) {
     console.error('OAuth Callback Error:', err)
-    return NextResponse.redirect(new URL('/?error=internal_error', request.url))
+    return NextResponse.redirect(`${APP_URL}/?error=internal_error&service=linkedin`)
   }
 }
