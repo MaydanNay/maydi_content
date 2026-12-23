@@ -40,7 +40,7 @@
           "parameters": [
             {
               "name": "X-API-Key",
-              "value": "my_secret_token_123"
+              "value": "={{ $env.EXTERNAL_API_SECRET }}"
             }
           ]
         },
@@ -742,7 +742,7 @@
           "parameters": [
             {
               "name": "X-API-Key",
-              "value": "my_secret_token_123"
+              "value": "={{ $env.EXTERNAL_API_SECRET }}"
             },
             {
               "name": "Content-Type",
@@ -783,7 +783,7 @@
           "parameters": [
             {
               "name": "X-API-Key",
-              "value": "my_secret_token_123"
+              "value": "={{ $env.EXTERNAL_API_SECRET }}"
             },
             {
               "name": "Content-Type",

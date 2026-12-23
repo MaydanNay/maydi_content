@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth'
+import { createOAuthState } from '@/lib/oauthState'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
 
@@ -42,9 +43,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Google OAuth не настроен: отсутствует GOOGLE_CLIENT_ID' }, { status: 500 })
   }
 
-  // КРИТИЧНО: кодируем userId и service в state через разделитель "|"
-  // Это позволяет callback-роуту знать, какой провайдер (GMAIL/YOUTUBE) записать в БД
-  const state = `${session.userId}|${service}`
+  // service в state говорит callback-роуту, какой провайдер записать в БД
+  const state = await createOAuthState('google', `${service}.`)
 
   const googleAuthUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth')
   googleAuthUrl.searchParams.append('response_type', 'code')

@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { encrypt } from '@/lib/encryption'
+import { getSession } from '@/lib/auth'
+import { checkOAuthState } from '@/lib/oauthState'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const code = searchParams.get('code')
-  const state = searchParams.get('state') // формат: "userId|service"
+  const state = searchParams.get('state') // формат: "service.nonce"
   const error = searchParams.get('error')
 
   if (error || !code || !state) {
@@ -15,16 +17,14 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${APP_URL}/profile?error=oauth_failed`)
   }
 
-  // Разбираем state: "userId|service" → userId и service (gmail или youtube)
-  const stateParts = state.split('|')
-  const userId = stateParts[0]
-  const service = stateParts[1] || 'gmail'
-  const provider = service === 'youtube' ? 'YOUTUBE' : (service === 'calendar' ? 'GOOGLE_CALENDAR' : 'GMAIL')
-
-  if (!userId) {
-    console.error('[Google OAuth] Некорректный state параметр:', state)
+  // Владельца берём из сессии, а не из адреса
+  const session = await getSession()
+  if (!session || !(await checkOAuthState('google', state))) {
     return NextResponse.redirect(`${APP_URL}/profile?error=invalid_state`)
   }
+  const userId = session.userId as string
+  const service = state.split('.')[0]
+  const provider = service === 'youtube' ? 'YOUTUBE' : (service === 'calendar' ? 'GOOGLE_CALENDAR' : 'GMAIL')
 
   const clientId = process.env.GOOGLE_CLIENT_ID
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET

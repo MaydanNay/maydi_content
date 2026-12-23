@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth'
+import { createOAuthState } from '@/lib/oauthState'
 
 export async function GET(request: Request) {
   const session = await getSession()
@@ -9,7 +10,7 @@ export async function GET(request: Request) {
 
   const clientId = process.env.LINKEDIN_CLIENT_ID
   const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/oauth/linkedin/callback`
-  const state = session.userId // Используем ID пользователя как state, чтобы знать, к кому привязать аккаунт. В идеале нужно подписывать.
+  const state = await createOAuthState('linkedin')
 
   const linkedInAuthUrl = new URL('https://www.linkedin.com/oauth/v2/authorization')
   linkedInAuthUrl.searchParams.append('response_type', 'code')

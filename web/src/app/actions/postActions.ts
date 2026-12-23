@@ -72,7 +72,28 @@ export async function upsertPost(data: any) {
     throw new Error('For SCHEDULED status, scheduledAt is required.')
   }
 
-  const { id, channelIds, platform, attachments, userId, ...rest } = data
+  if (!['DRAFT', 'SCHEDULED'].includes(data.status)) {
+    throw new Error('Недопустимый статус')
+  }
+
+  const { id, channelIds, attachments } = data
+  // Берём только поля редактора: остальное клиент задавать не должен
+  const rest = {
+    title: data.title,
+    content: data.content,
+    status: data.status,
+    source: data.source,
+    aiPrompt: data.aiPrompt,
+    scheduledAt: data.scheduledAt
+  }
+  if (attachments?.some((a: any) => !/^\/api\/uploads\/[0-9a-f-]{36}\.[^./\\]+$/i.test(a.url))) {
+    throw new Error('Недопустимое вложение')
+  }
+  // Участник может публиковать только в свои каналы
+  if (session.role !== 'ADMIN' && channelIds?.length) {
+    const own = await prisma.channel.count({ where: { id: { in: channelIds }, userId: session.userId } })
+    if (own !== new Set(channelIds).size) throw new Error('Forbidden')
+  }
   let updatedPost;
 
   if (id) {
@@ -90,6 +111,7 @@ export async function upsertPost(data: any) {
       where: { id },
       data: {
         ...rest,
+        errorMessage: null,
         channels: {
           deleteMany: {},
           create: channelIds?.map((cId: string) => ({
@@ -223,6 +245,8 @@ export async function updatePostDate(id: string, newDate: Date) {
 }
 
 export async function generatePost(prompt: string, format: string, aiModel: string = 'gemini') {
+  if (!(await getCurrentUser())) throw new Error('Unauthorized')
+
   let systemPrompt = `Ты — Senior Full-Stack разработчик и фаундер AI-студии maydi. Напиши пост для соцсетей на основе тезисов пользователя.
 Формат, стиль и язык: ${format}.
 Строгие правила: пиши лаконично, структурированно, без воды и клише. Если формат требует английского - пиши на английском. Если указан Twitter/X - делай коротко. Если LinkedIn - профессионально, но живо. В конце мягкий Call-to-Action.`
@@ -253,6 +277,8 @@ export async function generatePost(prompt: string, format: string, aiModel: stri
 }
 
 export async function uploadMedia(formData: FormData) {
+  if (!(await getCurrentUser())) throw new Error('Unauthorized')
+
   const file = formData.get('file') as File
   if (!file) {
     throw new Error('No file provided')

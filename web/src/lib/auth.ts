@@ -1,19 +1,19 @@
 import { SignJWT, jwtVerify } from 'jose'
 import { cookies } from 'next/headers'
+import { requireSecret } from './env'
 
-const secretKey = process.env.JWT_SECRET || 'super-secret-key-for-development-only'
-const key = new TextEncoder().encode(secretKey)
+const getKey = () => new TextEncoder().encode(requireSecret('JWT_SECRET'))
 
 export async function encrypt(payload: any) {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(key)
+    .sign(getKey())
 }
 
 export async function decrypt(input: string): Promise<any> {
-  const { payload } = await jwtVerify(input, key, {
+  const { payload } = await jwtVerify(input, getKey(), {
     algorithms: ['HS256'],
   })
   return payload

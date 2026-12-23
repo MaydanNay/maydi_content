@@ -62,8 +62,7 @@ async function sendRequest(botToken: string, method: string, payload: Record<str
 export async function sendMessage(botToken: string, chatId: string, text: string) {
   return sendRequest(botToken, 'sendMessage', {
     chat_id: chatId,
-    text: text,
-    parse_mode: 'HTML'
+    text: text
   });
 }
 
@@ -72,7 +71,6 @@ export async function sendPhoto(botToken: string, chatId: string, attachment: At
   formData.append('chat_id', chatId);
   if (caption) {
     formData.append('caption', caption);
-    formData.append('parse_mode', 'HTML');
   }
 
   const localPath = getLocalFilePath(attachment.url);
@@ -89,7 +87,6 @@ export async function sendVideo(botToken: string, chatId: string, attachment: At
   formData.append('chat_id', chatId);
   if (caption) {
     formData.append('caption', caption);
-    formData.append('parse_mode', 'HTML');
   }
 
   const localPath = getLocalFilePath(attachment.url);
@@ -106,7 +103,6 @@ export async function sendDocument(botToken: string, chatId: string, attachment:
   formData.append('chat_id', chatId);
   if (caption) {
     formData.append('caption', caption);
-    formData.append('parse_mode', 'HTML');
   }
 
   const localPath = getLocalFilePath(attachment.url);
@@ -126,7 +122,6 @@ export async function sendMediaGroup(botToken: string, chatId: string, attachmen
     type: string;
     media: string;
     caption?: string;
-    parse_mode?: string;
   }
   const mediaArray: TelegramMediaObj[] = [];
 
@@ -150,7 +145,6 @@ export async function sendMediaGroup(botToken: string, chatId: string, attachmen
     // Attach caption only to the first media item
     if (index === 0 && caption) {
       mediaObj.caption = caption;
-      mediaObj.parse_mode = 'HTML';
     }
 
     mediaArray.push(mediaObj);
@@ -170,20 +164,27 @@ export async function publishToTelegram(post: Post, channel: Channel) {
   const chatId = channel.socialConnection.providerId;
   const text = post.content || '';
   const attachments = post.attachments || [];
+  // Подпись к медиа у Telegram не длиннее 1024 символов: длинный текст уходит отдельным сообщением
+  const separateText = attachments.length > 0 && text.length > 1024;
+  const caption = separateText ? '' : text;
 
   if (attachments.length === 0) {
     return sendMessage(botToken, chatId, text);
-  } else if (attachments.length === 1) {
+  }
+
+  if (attachments.length === 1) {
     const att = attachments[0];
     if (att.type === 'IMAGE') {
-      return sendPhoto(botToken, chatId, att, text);
+      await sendPhoto(botToken, chatId, att, caption);
     } else if (att.type === 'VIDEO') {
-      return sendVideo(botToken, chatId, att, text);
+      await sendVideo(botToken, chatId, att, caption);
     } else {
-      return sendDocument(botToken, chatId, att, text);
+      await sendDocument(botToken, chatId, att, caption);
     }
   } else {
     // 2-10 attachments
-    return sendMediaGroup(botToken, chatId, attachments.slice(0, 10), text);
+    await sendMediaGroup(botToken, chatId, attachments.slice(0, 10), caption);
   }
+
+  if (separateText) await sendMessage(botToken, chatId, text);
 }

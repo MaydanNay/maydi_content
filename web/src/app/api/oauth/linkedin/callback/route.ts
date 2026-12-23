@@ -1,16 +1,25 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { encrypt } from '@/lib/encryption'
+import { getSession } from '@/lib/auth'
+import { checkOAuthState } from '@/lib/oauthState'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   const code = searchParams.get('code')
-  const state = searchParams.get('state') // Это наш userId
+  const state = searchParams.get('state')
   const error = searchParams.get('error')
 
   if (error || !code || !state) {
     return NextResponse.redirect(new URL('/?error=oauth_failed', request.url))
   }
+
+  // Владельца берём из сессии, а не из адреса
+  const session = await getSession()
+  if (!session || !(await checkOAuthState('linkedin', state))) {
+    return NextResponse.redirect(new URL('/?error=oauth_failed', request.url))
+  }
+  const userId = session.userId as string
 
   const clientId = process.env.LINKEDIN_CLIENT_ID
   const clientSecret = process.env.LINKEDIN_CLIENT_SECRET
@@ -63,7 +72,7 @@ export async function GET(request: Request) {
 
     // Проверяем, есть ли уже такой коннект
     let connection = await prisma.socialConnection.findFirst({
-      where: { userId: state, provider: 'LINKEDIN' }
+      where: { userId, provider: 'LINKEDIN' }
     })
 
     if (connection) {
@@ -79,7 +88,7 @@ export async function GET(request: Request) {
     } else {
       connection = await prisma.socialConnection.create({
         data: {
-          userId: state,
+          userId,
           provider: 'LINKEDIN',
           providerId,
           accessToken: encrypt(access_token),
@@ -91,7 +100,7 @@ export async function GET(request: Request) {
 
     // Опционально: автоматически создаем Channel для этого коннекта, если его нет
     const existingChannel = await prisma.channel.findFirst({
-      where: { userId: state, platform: 'LINKEDIN' }
+      where: { userId, platform: 'LINKEDIN' }
     })
 
     if (!existingChannel) {
@@ -99,8 +108,8 @@ export async function GET(request: Request) {
         data: {
           name: profileData.name || 'Мой LinkedIn',
           platform: 'LINKEDIN',
-          userId: state,
-          n8nTargetId: `linkedin_${state}`, // уникальный таргет
+          userId,
+          n8nTargetId: `linkedin_${userId}`, // уникальный таргет
           socialConnectionId: connection.id
         }
       })

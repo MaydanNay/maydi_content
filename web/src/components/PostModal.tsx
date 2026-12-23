@@ -5,6 +5,12 @@ import { generatePost, upsertPost, deletePost, uploadMedia, getChannels } from '
 import { DialogModal, DialogState } from './DialogModal'
 import { X, Sparkles, Send, Save, Trash, Clock, AlignLeft, Send as TelegramIcon, MessageCircle, Paperclip, Loader2 } from 'lucide-react'
 
+// datetime-local ждёт местное время; toISOString() дал бы UTC и сдвигал пост при каждом сохранении
+function toLocalInput(value: string | Date): string {
+  const d = new Date(value)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
 export function PostModal({ post, date, onClose }: { post?: any, date?: Date, onClose: () => void }) {
   const [tab, setTab] = useState<'manual' | 'ai'>('manual')
   const [title, setTitle] = useState(post?.title || '')
@@ -31,8 +37,8 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
   
   const [scheduledAt, setScheduledAt] = useState<string>(
     post?.scheduledAt 
-      ? new Date(post.scheduledAt).toISOString().slice(0, 16) 
-      : (date ? new Date(date).toISOString().slice(0, 16) : '')
+      ? toLocalInput(post.scheduledAt)
+      : (date ? toLocalInput(date) : '')
   )
   
   const [attachments, setAttachments] = useState<{url: string, type: string}[]>(post?.attachments || [])
@@ -476,7 +482,7 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
             <button 
               onClick={() => {
                 const now = new Date()
-                setScheduledAt(now.toISOString().slice(0, 16))
+                setScheduledAt(toLocalInput(now))
                 handleSave('SCHEDULED', now)
               }}
               className="px-4 py-2 rounded bg-indigo-600 text-white hover:bg-indigo-500 font-medium transition-colors flex items-center gap-2"

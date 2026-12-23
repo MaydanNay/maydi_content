@@ -71,6 +71,12 @@ export async function updateChannel(id: string, data: { name: string; platform: 
       updateData.userId = data.userId
     }
 
+    // Токен подключения нельзя переносить на другую площадку или чужому пользователю
+    const current = await prisma.channel.findUnique({ where: { id } })
+    if (current?.socialConnectionId && (current.platform !== data.platform || (updateData.userId && updateData.userId !== current.userId))) {
+      return { success: false, error: 'У подключённого канала нельзя менять платформу и владельца. Создайте новый.' }
+    }
+
     const channel = await prisma.channel.update({
       where: { id },
       data: updateData

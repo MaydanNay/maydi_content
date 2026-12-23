@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { isExternalRequest } from '@/lib/externalAuth'
 import { decrypt } from '@/lib/encryption'
 import { publishToTelegram } from '@/lib/telegram'
 import { publishToX } from '@/lib/x'
@@ -47,15 +48,14 @@ async function refreshGoogleAccessToken(encryptedRefreshToken: string): Promise<
 const STALE_PUBLISHING_MS = 60 * 60 * 1000
 
 async function markError(id: string, errorMessage: string) {
-  await prisma.post.update({
+  await prisma.post.updateMany({
     where: { id },
     data: { status: 'ERROR', errorMessage }
   })
 }
 
 export async function GET(request: Request) {
-  const apiKey = request.headers.get('X-API-Key')
-  if (apiKey !== process.env.EXTERNAL_API_SECRET) {
+  if (!isExternalRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -150,7 +150,7 @@ export async function GET(request: Request) {
           try {
             const tweetId = await publishToX(post, connection.id)
             sentDirectly++
-            await prisma.post.update({ where: { id: post.id }, data: { externalPostId: tweetId } })
+            await prisma.post.updateMany({ where: { id: post.id }, data: { externalPostId: tweetId } })
           } catch (e: any) {
             skipped.push(`X: ${e.message || 'неизвестная ошибка'}`)
           }
@@ -191,7 +191,7 @@ export async function GET(request: Request) {
         await markError(post.id, `Не отправлено: ${skipped.join('; ')}`)
       } else if (targets.length === 0 && sentDirectly > 0) {
         // Всё отправлено приложением, для n8n ничего не осталось
-        await prisma.post.update({
+        await prisma.post.updateMany({
           where: { id: post.id },
           data: { status: 'PUBLISHED' }
         })

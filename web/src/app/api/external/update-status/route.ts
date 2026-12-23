@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { isExternalRequest } from '@/lib/externalAuth'
 
 export async function POST(request: Request) {
   // Проверка секретного ключа
-  const apiKey = request.headers.get('X-API-Key')
-  if (apiKey !== process.env.EXTERNAL_API_SECRET) {
+  if (!isExternalRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
