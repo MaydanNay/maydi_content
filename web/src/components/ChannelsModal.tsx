@@ -113,6 +113,10 @@ export function ChannelsModal({ onClose }: ChannelsModalProps) {
         window.location.href = '/api/oauth/linkedin/init'
         return
       }
+      if (res && res.success && currentChannel.platform === 'X') {
+        window.location.href = '/api/oauth/x/init'
+        return
+      }
     }
 
     if (res && res.success === false) {
@@ -223,6 +227,12 @@ export function ChannelsModal({ onClose }: ChannelsModalProps) {
               {currentChannel.platform === 'LINKEDIN' && !currentChannel.id && (
                 <div className="mt-4 p-3 bg-blue-900/20 text-blue-300 border border-blue-900/50 text-sm">
                   Подключение LinkedIn требует авторизации. После сохранения вы будете перенаправлены на страницу входа LinkedIn.
+                </div>
+              )}
+
+              {currentChannel.platform === 'X' && !currentChannel.id && (
+                <div className="mt-4 p-3 bg-zinc-800/60 text-zinc-300 border border-zinc-700 text-sm">
+                  Подключение X требует авторизации. После сохранения вы будете перенаправлены на страницу входа X.
                 </div>
               )}
 

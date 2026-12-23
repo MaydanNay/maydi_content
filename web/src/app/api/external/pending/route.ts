@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { decrypt } from '@/lib/encryption'
 import { publishToTelegram } from '@/lib/telegram'
+import { publishToX } from '@/lib/x'
 
 // Единая функция для обновления Google access_token из refresh_token
 // Используется для GMAIL и YOUTUBE (оба сервиса — Google OAuth 2.0)
@@ -107,8 +108,8 @@ export async function GET(request: Request) {
   const pendingWithUrls = await Promise.all(pending.map(async (post: any) => {
     try {
       const skipped: string[] = [];
-      let hasTelegram = false;
-      let telegramError = null;
+      // Площадки, на которые приложение отправляет само, без n8n
+      let sentDirectly = 0;
 
       const targets = (await Promise.all(post.channels.map(async (pc: any) => {
         const channel = pc.channel
@@ -122,11 +123,10 @@ export async function GET(request: Request) {
         }
 
         if (channel.platform === 'TELEGRAM') {
-          hasTelegram = true;
           try {
             const decryptedToken = decrypt(connection.accessToken);
             if (!decryptedToken) throw new Error('Failed to decrypt token');
-          
+
             const telegramChannel = {
               id: channel.id,
               name: channel.name,
@@ -137,12 +137,24 @@ export async function GET(request: Request) {
                 providerId: connection.providerId
               }
             };
-          
+
             await publishToTelegram(post, telegramChannel);
+            sentDirectly++;
           } catch (e: any) {
-            telegramError = e.message || 'Unknown Telegram Error';
+            skipped.push(`Telegram: ${e.message || 'Unknown Telegram Error'}`)
           }
           return null; // Do not pass to n8n
+        }
+
+        if (channel.platform === 'X') {
+          try {
+            const tweetId = await publishToX(post, connection.id)
+            sentDirectly++
+            await prisma.post.update({ where: { id: post.id }, data: { externalPostId: tweetId } })
+          } catch (e: any) {
+            skipped.push(`X: ${e.message || 'неизвестная ошибка'}`)
+          }
+          return null
         }
 
         // Для Google-сервисов (GMAIL и YOUTUBE):
@@ -171,19 +183,14 @@ export async function GET(request: Request) {
         }
       }))).filter(Boolean)
 
-      if (telegramError) {
-        await markError(post.id, `Telegram: ${telegramError}`)
-        return null // Skip returning this to n8n since it errored
-      }
-
       if (post.channels.length === 0) skipped.push('не выбраны каналы')
 
       // Пропущенный канал фиксируем как ошибку, остальные всё равно отправляем.
       // Успех из n8n не перезаписывает ERROR (см. update-status).
       if (skipped.length > 0) {
         await markError(post.id, `Не отправлено: ${skipped.join('; ')}`)
-      } else if (targets.length === 0) {
-        // Telegram published successfully and no other targets
+      } else if (targets.length === 0 && sentDirectly > 0) {
+        // Всё отправлено приложением, для n8n ничего не осталось
         await prisma.post.update({
           where: { id: post.id },
           data: { status: 'PUBLISHED' }
