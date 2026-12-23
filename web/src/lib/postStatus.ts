@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { notifyPostFailed } from '@/lib/notify'
 
 // Статус канала поста: PENDING (не отправляли) -> SENDING -> PUBLISHED или ERROR.
 // Статус самого поста складывается из статусов его каналов.
@@ -26,10 +27,11 @@ export async function failPost(postId: string, errorMessage: string) {
     where: { postId, status: 'SENDING' },
     data: { status: 'ERROR', errorMessage }
   })
-  await prisma.post.updateMany({
+  const { count } = await prisma.post.updateMany({
     where: { id: postId, status: 'PUBLISHING' },
     data: { status: 'ERROR', errorMessage }
   })
+  if (count === 1) await notifyPostFailed(postId)
 }
 
 // Переводит пост в итоговый статус, когда ни один канал больше не отправляется.
@@ -49,11 +51,14 @@ export async function finishPost(postId: string) {
   })
   if (failed.length === 0) return
 
-  await prisma.post.updateMany({
-    where: { ...open, channels: { none: { status: 'SENDING' } } },
-    data: {
-      status: 'ERROR',
-      errorMessage: failed.map(f => `${f.channel.name}: ${f.errorMessage}`).join('; ')
-    }
-  })
+  const settled = { channels: { none: { status: 'SENDING' } } }
+  const data = {
+    status: 'ERROR',
+    errorMessage: failed.map(f => `${f.channel.name}: ${f.errorMessage}`).join('; ')
+  }
+  // Уведомляет только тот вызов, который первым перевёл пост в ERROR
+  const { count } = await prisma.post.updateMany({ where: { id: postId, status: 'PUBLISHING', ...settled }, data })
+  if (count === 1) return notifyPostFailed(postId)
+
+  await prisma.post.updateMany({ where: { id: postId, status: 'ERROR', ...settled }, data })
 }
