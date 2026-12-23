@@ -117,6 +117,10 @@ export function ChannelsModal({ onClose }: ChannelsModalProps) {
         window.location.href = '/api/oauth/x/init'
         return
       }
+      if (res && res.success && currentChannel.platform === 'THREADS') {
+        window.location.href = '/api/oauth/threads/init'
+        return
+      }
     }
 
     if (res && res.success === false) {
@@ -233,6 +237,12 @@ export function ChannelsModal({ onClose }: ChannelsModalProps) {
               {currentChannel.platform === 'X' && !currentChannel.id && (
                 <div className="mt-4 p-3 bg-zinc-800/60 text-zinc-300 border border-zinc-700 text-sm">
                   Подключение X требует авторизации. После сохранения вы будете перенаправлены на страницу входа X.
+                </div>
+              )}
+
+              {currentChannel.platform === 'THREADS' && !currentChannel.id && (
+                <div className="mt-4 p-3 bg-zinc-800/60 text-zinc-300 border border-zinc-700 text-sm">
+                  Подключение Threads требует авторизации. После сохранения вы будете перенаправлены на страницу входа Threads.
                 </div>
               )}
 

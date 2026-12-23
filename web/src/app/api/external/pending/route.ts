@@ -4,6 +4,7 @@ import { isExternalRequest } from '@/lib/externalAuth'
 import { decrypt } from '@/lib/encryption'
 import { publishToTelegram } from '@/lib/telegram'
 import { publishToX } from '@/lib/x'
+import { getThreadsAccessToken } from '@/lib/threads'
 
 // Единая функция для обновления Google access_token из refresh_token
 // Используется для GMAIL и YOUTUBE (оба сервиса — Google OAuth 2.0)
@@ -171,6 +172,19 @@ export async function GET(request: Request) {
             platform: channel.platform,
             accessToken: freshAccessToken, // свежий, живёт ~1 час
             accountId: connection.providerId  // email пользователя
+          }
+        }
+
+        if (channel.platform === 'THREADS') {
+          try {
+            return {
+              platform: channel.platform,
+              accessToken: await getThreadsAccessToken(connection.id),
+              accountId: connection.providerId
+            }
+          } catch (e: any) {
+            skipped.push(`Threads: ${e.message || 'неизвестная ошибка'}`)
+            return null
           }
         }
 

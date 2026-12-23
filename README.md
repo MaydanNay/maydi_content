@@ -116,3 +116,13 @@ ENCRYPTION_KEY=      # openssl rand -hex 16  (ровно 32 символа)
 ```
 
 Смена `ENCRYPTION_KEY` делает сохранённые подключения соцсетей нечитаемыми: их придётся подключить заново.
+
+## Подключение Threads
+
+1. На developers.facebook.com создайте приложение с продуктом Threads API и правами `threads_basic`, `threads_content_publish`.
+2. Redirect URI: `<NEXT_PUBLIC_APP_URL>/api/oauth/threads/callback`. Meta принимает только HTTPS, поэтому задайте в `.env` внешний адрес приложения в `NEXT_PUBLIC_APP_URL`.
+3. Добавьте в `.env` `THREADS_CLIENT_ID` и `THREADS_CLIENT_SECRET`, пересоберите `web`.
+4. Пока приложение Meta не прошло проверку, добавьте свой аккаунт в тестировщики.
+5. Создайте канал с платформой `THREADS` и пройдите вход.
+
+Отправляется только текст. Токен живёт 60 дней и продлевается при отправке; если дольше не публиковать, войдите заново.

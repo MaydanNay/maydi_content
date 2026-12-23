@@ -107,8 +107,12 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
   const handleGenerate = async () => {
     setIsGenerating(true)
     try {
-      const generated = await generatePost(aiPrompt, format, aiModel)
-      setContent(generated)
+      const { text, error } = await generatePost(aiPrompt, format, aiModel)
+      if (error || !text) {
+        setDialog({ isOpen: true, type: 'alert', message: 'Ошибка генерации: ' + (error || 'пустой ответ') })
+        return
+      }
+      setContent(text)
       setTab('manual')
     } catch (e: any) {
       setDialog({ isOpen: true, type: 'alert', message: 'Ошибка генерации: ' + e.message })
@@ -119,7 +123,7 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
 
   const handleSave = async (newStatus: string, overrideDate?: Date) => {
     try {
-      await upsertPost({
+      const { error } = await upsertPost({
         id: post?.id,
         title,
         content,
@@ -130,6 +134,10 @@ export function PostModal({ post, date, onClose }: { post?: any, date?: Date, on
         scheduledAt: overrideDate ? overrideDate : (scheduledAt ? new Date(scheduledAt) : null),
         attachments
       })
+      if (error) {
+        setDialog({ isOpen: true, type: 'alert', message: error })
+        return
+      }
       onClose()
     } catch (e: any) {
       setDialog({ isOpen: true, type: 'alert', message: e.message })

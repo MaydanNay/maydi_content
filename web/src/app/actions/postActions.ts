@@ -64,16 +64,16 @@ export async function getChannels() {
   })
 }
 
-export async function upsertPost(data: any) {
+export async function upsertPost(data: any): Promise<{ error?: string }> {
   const session = await getCurrentUser()
-  if (!session) throw new Error('Unauthorized')
+  if (!session) return { error: 'Войдите в аккаунт заново' }
 
   if (data.status === 'SCHEDULED' && !data.scheduledAt) {
-    throw new Error('For SCHEDULED status, scheduledAt is required.')
+    return { error: 'Укажите дату и время публикации' }
   }
 
   if (!['DRAFT', 'SCHEDULED'].includes(data.status)) {
-    throw new Error('Недопустимый статус')
+    return { error: 'Недопустимый статус' }
   }
 
   const { id, channelIds, attachments } = data
@@ -87,12 +87,12 @@ export async function upsertPost(data: any) {
     scheduledAt: data.scheduledAt
   }
   if (attachments?.some((a: any) => !/^\/api\/uploads\/[0-9a-f-]{36}\.[^./\\]+$/i.test(a.url))) {
-    throw new Error('Недопустимое вложение')
+    return { error: 'Недопустимое вложение' }
   }
   // Участник может публиковать только в свои каналы
   if (session.role !== 'ADMIN' && channelIds?.length) {
     const own = await prisma.channel.count({ where: { id: { in: channelIds }, userId: session.userId } })
-    if (own !== new Set(channelIds).size) throw new Error('Forbidden')
+    if (own !== new Set(channelIds).size) return { error: 'Нет доступа' }
   }
   let updatedPost;
 
@@ -100,11 +100,11 @@ export async function upsertPost(data: any) {
     const existing = await prisma.post.findUnique({ where: { id } })
     // Проверка прав на редактирование
     if (session.role !== 'ADMIN' && existing?.userId !== session.userId) {
-      throw new Error('Forbidden')
+      return { error: 'Нет доступа' }
     }
     // Сохранение вернуло бы пост в очередь и отправило его второй раз
     if (existing?.status === 'PUBLISHING') {
-      throw new Error('Пост сейчас публикуется. Дождитесь результата.')
+      return { error: 'Пост сейчас публикуется. Дождитесь результата.' }
     }
 
     updatedPost = await prisma.post.update({
@@ -180,6 +180,7 @@ export async function upsertPost(data: any) {
   }
 
   revalidatePath('/')
+  return {}
 }
 
 export async function deletePost(id: string) {
@@ -244,8 +245,8 @@ export async function updatePostDate(id: string, newDate: Date) {
   revalidatePath('/')
 }
 
-export async function generatePost(prompt: string, format: string, aiModel: string = 'gemini') {
-  if (!(await getCurrentUser())) throw new Error('Unauthorized')
+export async function generatePost(prompt: string, format: string, aiModel: string = 'gemini'): Promise<{ text?: string; error?: string }> {
+  if (!(await getCurrentUser())) return { error: 'Войдите в аккаунт заново' }
 
   let systemPrompt = `Ты — Senior Full-Stack разработчик и фаундер AI-студии maydi. Напиши пост для соцсетей на основе тезисов пользователя.
 Формат, стиль и язык: ${format}.
@@ -253,10 +254,10 @@ export async function generatePost(prompt: string, format: string, aiModel: stri
 
   let selectedModel;
   if (aiModel === 'gemini') {
-    if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY не настроен в .env файле')
+    if (!process.env.GEMINI_API_KEY) return { error: 'GEMINI_API_KEY не настроен в .env файле' }
     selectedModel = google('gemini-1.5-pro-latest')
   } else {
-    if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY не настроен в .env файле')
+    if (!process.env.OPENAI_API_KEY) return { error: 'OPENAI_API_KEY не настроен в .env файле' }
     const openai = createOpenAI({ apiKey: process.env.OPENAI_API_KEY })
     
     // Маппинг запрошенных названий (5.4) на реальные модели OpenAI (4o)
@@ -268,12 +269,17 @@ export async function generatePost(prompt: string, format: string, aiModel: stri
     selectedModel = openai(actualModelName)
   }
 
-  const { text } = await generateText({
-    model: selectedModel,
-    system: systemPrompt,
-    prompt: prompt
-  })
-  return text
+  try {
+    const { text } = await generateText({
+      model: selectedModel,
+      system: systemPrompt,
+      prompt: prompt
+    })
+    return { text }
+  } catch (e: any) {
+    console.error('[AI] Ошибка генерации:', e)
+    return { error: e.message || 'Сервис генерации не ответил' }
+  }
 }
 
 export async function uploadMedia(formData: FormData) {
