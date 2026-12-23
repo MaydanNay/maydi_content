@@ -259,7 +259,8 @@
       "position": [
         128,
         1312
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -387,7 +388,8 @@
       "position": [
         560,
         1168
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -421,7 +423,8 @@
       "position": [
         560,
         1328
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -455,7 +458,8 @@
       "position": [
         560,
         1472
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -483,7 +487,8 @@
       "position": [
         128,
         1568
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -521,7 +526,8 @@
       "position": [
         -96,
         1744
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -555,7 +561,8 @@
       "position": [
         -96,
         1952
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -568,7 +575,8 @@
       "position": [
         -96,
         2176
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -602,7 +610,8 @@
       "position": [
         128,
         2176
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -655,7 +664,8 @@
       "position": [
         128,
         2528
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -699,7 +709,8 @@
       "position": [
         320,
         2496
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -712,7 +723,8 @@
       "position": [
         512,
         2432
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -743,7 +755,8 @@
       "position": [
         720,
         2304
-      ]
+      ],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -784,6 +797,51 @@
       "position": [
         1024,
         1856
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:3000/api/external/update-status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "my_secret_token_123"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "postId",
+              "value": "={{ $('Split Targets Array').item.json.id }}"
+            },
+            {
+              "name": "status",
+              "value": "ERROR"
+            },
+            {
+              "name": "errorMessage",
+              "value": "={{ $('Split Targets Array').item.json.targets.platform + ': ' + ($json.error?.message ?? $json.error ?? 'ошибка публикации') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8b1e2a94-6c0d-4f7e-a3b5-1d9c4e7f0a26",
+      "name": "Mark as Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1024,
+        2720
       ]
     }
   ],
@@ -848,6 +906,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -856,6 +921,13 @@
         [
           {
             "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }
@@ -870,6 +942,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -878,6 +957,13 @@
         [
           {
             "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }
@@ -892,6 +978,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -900,6 +993,13 @@
         [
           {
             "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }
@@ -914,6 +1014,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -925,6 +1032,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -933,6 +1047,13 @@
         [
           {
             "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }
@@ -965,6 +1086,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -973,6 +1101,13 @@
         [
           {
             "node": "YT: Extract Upload URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }
@@ -987,6 +1122,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Mark as Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -995,6 +1137,13 @@
         [
           {
             "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Error",
             "type": "main",
             "index": 0
           }

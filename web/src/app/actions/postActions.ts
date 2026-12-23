@@ -76,12 +76,14 @@ export async function upsertPost(data: any) {
   let updatedPost;
 
   if (id) {
+    const existing = await prisma.post.findUnique({ where: { id } })
     // Проверка прав на редактирование
-    if (session.role !== 'ADMIN') {
-      const existing = await prisma.post.findUnique({ where: { id } })
-      if (!existing || existing.userId !== session.userId) {
-        throw new Error('Forbidden')
-      }
+    if (session.role !== 'ADMIN' && existing?.userId !== session.userId) {
+      throw new Error('Forbidden')
+    }
+    // Сохранение вернуло бы пост в очередь и отправило его второй раз
+    if (existing?.status === 'PUBLISHING') {
+      throw new Error('Пост сейчас публикуется. Дождитесь результата.')
     }
 
     updatedPost = await prisma.post.update({

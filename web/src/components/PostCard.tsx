@@ -19,6 +19,8 @@ export function PostCard({ post, onClick, viewMode = 'month' }: PostCardProps) {
   
   if (post.status === 'SCHEDULED') {
     bgClass = 'bg-amber-950/40 border-amber-500/50 text-amber-300'
+  } else if (post.status === 'PUBLISHING') {
+    bgClass = 'bg-sky-950/40 border-sky-500/50 text-sky-300'
   } else if (post.status === 'PUBLISHED') {
     bgClass = 'bg-emerald-950/40 border-emerald-500/50 text-emerald-300'
   } else if (post.status === 'ERROR') {

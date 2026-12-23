@@ -43,17 +43,54 @@ async function refreshGoogleAccessToken(encryptedRefreshToken: string): Promise<
   }
 }
 
+const STALE_PUBLISHING_MS = 60 * 60 * 1000
+
+async function markError(id: string, errorMessage: string) {
+  await prisma.post.update({
+    where: { id },
+    data: { status: 'ERROR', errorMessage }
+  })
+}
+
 export async function GET(request: Request) {
   const apiKey = request.headers.get('X-API-Key')
   if (apiKey !== process.env.EXTERNAL_API_SECRET) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const pending = await prisma.post.findMany({
+  // Посты, по которым за час так и не пришёл результат, помечаем как ошибку.
+  // Повторно их не отправляем: часть площадок могла уже получить публикацию.
+  await prisma.post.updateMany({
+    where: {
+      status: 'PUBLISHING',
+      updatedAt: { lt: new Date(Date.now() - STALE_PUBLISHING_MS) }
+    },
+    data: {
+      status: 'ERROR',
+      errorMessage: 'Результат публикации не получен. Проверьте площадки перед повторной отправкой.'
+    }
+  })
+
+  const due = await prisma.post.findMany({
     where: {
       status: 'SCHEDULED',
       scheduledAt: { lte: new Date() }
     },
+    select: { id: true }
+  })
+
+  // Забираем пост из очереди до отправки: параллельный или следующий запуск его уже не получит.
+  const claimedIds: string[] = []
+  for (const { id } of due) {
+    const { count } = await prisma.post.updateMany({
+      where: { id, status: 'SCHEDULED' },
+      data: { status: 'PUBLISHING', errorMessage: null }
+    })
+    if (count === 1) claimedIds.push(id)
+  }
+
+  const pending = await prisma.post.findMany({
+    where: { id: { in: claimedIds } },
     include: {
       channels: {
         include: {
@@ -68,94 +105,107 @@ export async function GET(request: Request) {
 
   // Используем Promise.all для async-обработки Google-токенов
   const pendingWithUrls = await Promise.all(pending.map(async (post: any) => {
-    let hasTelegram = false;
-    let telegramError = null;
+    try {
+      const skipped: string[] = [];
+      let hasTelegram = false;
+      let telegramError = null;
 
-    const targets = (await Promise.all(post.channels.map(async (pc: any) => {
-      const channel = pc.channel
-      const connection = channel.socialConnection
+      const targets = (await Promise.all(post.channels.map(async (pc: any) => {
+        const channel = pc.channel
+        const connection = channel.socialConnection
 
-      // SaaS Policy: требуем реальный OAuth-токен из БД
-      if (!connection || !connection.accessToken) {
-        console.warn(`[SaaS Policy] Пропуск канала "${channel.name}" (${channel.id}): отсутствует OAuth-токен.`)
-        return null
-      }
-
-      if (channel.platform === 'TELEGRAM') {
-        hasTelegram = true;
-        try {
-          const decryptedToken = decrypt(connection.accessToken);
-          if (!decryptedToken) throw new Error('Failed to decrypt token');
-          
-          const telegramChannel = {
-            id: channel.id,
-            name: channel.name,
-            platform: channel.platform,
-            n8nTargetId: channel.n8nTargetId,
-            socialConnection: {
-              accessToken: decryptedToken,
-              providerId: connection.providerId
-            }
-          };
-          
-          await publishToTelegram(post, telegramChannel);
-        } catch (e: any) {
-          telegramError = e.message || 'Unknown Telegram Error';
-        }
-        return null; // Do not pass to n8n
-      }
-
-      // Для Google-сервисов (GMAIL и YOUTUBE):
-      // В БД хранится зашифрованный refresh_token. Перед отправкой в n8n
-      // получаем свежий access_token (живёт ~1 час) через Google OAuth 2.0
-      if (channel.platform === 'GMAIL' || channel.platform === 'YOUTUBE') {
-        const freshAccessToken = await refreshGoogleAccessToken(connection.accessToken)
-        if (!freshAccessToken) {
-          console.warn(`[Google/${channel.platform}] Пропуск канала "${channel.name}": не удалось обновить access_token. refresh_token мог устареть — требуется повторная авторизация.`)
+        // SaaS Policy: требуем реальный OAuth-токен из БД
+        if (!connection || !connection.accessToken) {
+          console.warn(`[SaaS Policy] Пропуск канала "${channel.name}" (${channel.id}): отсутствует OAuth-токен.`)
+          skipped.push(`${channel.name}: нет подключения`)
           return null
         }
+
+        if (channel.platform === 'TELEGRAM') {
+          hasTelegram = true;
+          try {
+            const decryptedToken = decrypt(connection.accessToken);
+            if (!decryptedToken) throw new Error('Failed to decrypt token');
+          
+            const telegramChannel = {
+              id: channel.id,
+              name: channel.name,
+              platform: channel.platform,
+              n8nTargetId: channel.n8nTargetId,
+              socialConnection: {
+                accessToken: decryptedToken,
+                providerId: connection.providerId
+              }
+            };
+          
+            await publishToTelegram(post, telegramChannel);
+          } catch (e: any) {
+            telegramError = e.message || 'Unknown Telegram Error';
+          }
+          return null; // Do not pass to n8n
+        }
+
+        // Для Google-сервисов (GMAIL и YOUTUBE):
+        // В БД хранится зашифрованный refresh_token. Перед отправкой в n8n
+        // получаем свежий access_token (живёт ~1 час) через Google OAuth 2.0
+        if (channel.platform === 'GMAIL' || channel.platform === 'YOUTUBE') {
+          const freshAccessToken = await refreshGoogleAccessToken(connection.accessToken)
+          if (!freshAccessToken) {
+            console.warn(`[Google/${channel.platform}] Пропуск канала "${channel.name}": не удалось обновить access_token. refresh_token мог устареть — требуется повторная авторизация.`)
+            skipped.push(`${channel.name}: требуется повторная авторизация`)
+            return null
+          }
+          return {
+            platform: channel.platform,
+            accessToken: freshAccessToken, // свежий, живёт ~1 час
+            accountId: connection.providerId  // email пользователя
+          }
+        }
+
+        // Для всех остальных платформ (LinkedIn, Threads и т.д.)
+        // — стандартная расшифровка постоянного токена из БД
         return {
           platform: channel.platform,
-          accessToken: freshAccessToken, // свежий, живёт ~1 час
-          accountId: connection.providerId  // email пользователя
+          accessToken: decrypt(connection.accessToken),
+          accountId: connection.providerId
         }
-      }
+      }))).filter(Boolean)
 
-      // Для всех остальных платформ (LinkedIn, Threads и т.д.)
-      // — стандартная расшифровка постоянного токена из БД
-      return {
-        platform: channel.platform,
-        accessToken: decrypt(connection.accessToken),
-        accountId: connection.providerId
-      }
-    }))).filter(Boolean)
-
-    if (hasTelegram) {
       if (telegramError) {
-        await prisma.post.update({
-          where: { id: post.id },
-          data: { status: 'ERROR', errorMessage: telegramError }
-        });
-        return null; // Skip returning this to n8n since it errored
+        await markError(post.id, `Telegram: ${telegramError}`)
+        return null // Skip returning this to n8n since it errored
+      }
+
+      if (post.channels.length === 0) skipped.push('не выбраны каналы')
+
+      // Пропущенный канал фиксируем как ошибку, остальные всё равно отправляем.
+      // Успех из n8n не перезаписывает ERROR (см. update-status).
+      if (skipped.length > 0) {
+        await markError(post.id, `Не отправлено: ${skipped.join('; ')}`)
       } else if (targets.length === 0) {
         // Telegram published successfully and no other targets
         await prisma.post.update({
           where: { id: post.id },
           data: { status: 'PUBLISHED' }
-        });
-        return null; // Do not pass to n8n
+        })
       }
-    }
 
-    return {
-      id: post.id,
-      title: post.title,
-      content: post.content,
-      attachments: post.attachments ? post.attachments.map((a: any) => ({
-        url: `http://web:3000${a.url}`,
-        type: a.type
-      })) : [],
-      targets
+      if (targets.length === 0) return null
+
+      return {
+        id: post.id,
+        title: post.title,
+        content: post.content,
+        attachments: post.attachments ? post.attachments.map((a: any) => ({
+          url: `http://web:3000${a.url}`,
+          type: a.type
+        })) : [],
+        targets
+      }
+    } catch (e: any) {
+      console.error(`[pending] Ошибка подготовки поста ${post.id}:`, e)
+      await markError(post.id, e.message || 'Unknown error')
+      return null
     }
   }))
 
